@@ -28,6 +28,23 @@ object InputValidator {
     }
 
     /**
+     * Trims surrounding blank lines/spaces while keeping intentional multiline formatting.
+     * Returns empty string when the note contains only whitespace or newlines.
+     */
+    fun normalizeNotes(raw: String): String {
+        if (raw.isBlank()) return ""
+        return raw
+            .replace("\r\n", "\n")
+            .replace("\r", "\n")
+            .lines()
+            .map { it.trimEnd() }
+            .dropWhile { it.isBlank() }
+            .dropLastWhile { it.isBlank() }
+            .joinToString("\n")
+            .trim()
+    }
+
+    /**
      * Validates a phone number without altering its local/international prefix or digits.
      * Allows digits, optional leading '+', spaces, hyphens, and parentheses.
      * Total digit count must be between 7 and 15 digits.
@@ -36,7 +53,6 @@ object InputValidator {
         val normalized = normalizePhonePreservingFormat(phone)
         if (normalized.isEmpty()) return false
 
-        // Only allow optional leading '+' followed by digits/spaces/hyphens/parentheses
         for ((index, ch) in normalized.withIndex()) {
             val allowed = when {
                 ch == '+' -> index == 0
@@ -130,7 +146,9 @@ object InputValidator {
             company = card.company.trim(),
             website = card.website.trim(),
             whatsappUrl = card.whatsappUrl.trim(),
-            officialAppUrl = card.officialAppUrl.trim()
+            officialAppUrl = card.officialAppUrl.trim(),
+            notes = normalizeNotes(card.notes),
+            notesPosition = card.notesPosition
         )
     }
 }

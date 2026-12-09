@@ -6,90 +6,67 @@
 
 ## المزايا الرئيسية
 
-- **تخزين كامل داخل الرمز (vCard 3.0):** لا يعتمد على روابط خارجية أو خوادم؛ جميع بيانات البطاقة مدمجة مباشرة داخل QR بترميز UTF-8.
-- **عمل محلي 100% بدون إنترنت:** التوليد، الحفظ، التعديل، التصدير، والمشاركة، والطباعة تتم على الجهاز بالكامل.
+- **تخزين كامل داخل الرمز (vCard 3.0):** لا يعتمد على روابط خارجية أو خوادم؛ جميع بيانات البطاقة مدمجة مباشرة داخل QR بترميز UTF-8 ودعم طي الأسطر الطويلة وفق RFC 2426 دون قطع أحرف UTF-8.
+- **عمل محلي 100% بدون إنترنت:** التوليد، الحفظ، التعديل، التصدير، والمشاركة، والطباعة تتم على الجهاز بالكامل بدون أي صلاحيات إنترنت أو كاميرا أو موقع أو جهات اتصال.
 - **البيانات الأساسية والاختيارية:**
   - الاسم الكامل (إلزامي)، رقم الهاتف الأساسي (إلزامي مع الحفاظ على صيغة الأرقام المحلية والدولية مثل `010...` و`+2010...`)، المدينة/المحافظة، العنوان التفصيلي.
   - رقم هاتف إضافي، البريد الإلكتروني، الوظيفة، الشركة أو المؤسسة، الموقع الإلكتروني، رابط واتساب، رابط التطبيق الرسمي.
-- **الحفظ المحلي عبر DataStore:** حفظ بيانات البطاقة محليًا على الجهاز مع إمكانية العرض والتعديل وإعادة التوليد أو الحذف في أي وقت.
-- **تصدير صورة PNG عالية الدقة:** حفظ رمز QR بخلفية بيضاء ونقية وجودة طباعة عالية في مجلد `Pictures/PersonalQR` عبر `MediaStore` (أو عبر منتقي الملفات SAF في الإصدارات الأقدم من Android 10).
-- **مشاركة آمنة عبر Sharesheet:** مشاركة صورة QR مع واتساب والتطبيقات المثبتة باستخدام `FileProvider`.
-- **الطباعة المباشرة:** دعم معاينة الطباعة والطباعة الفعلية عبر **Android Print Framework** (صفحة بيضاء، رمز QR في المنتصف، الاسم والهاتف أسفله).
-- **خصوصية كاملة بدون صلاحيات غير ضرورية:** التطبيق لا يطلب صلاحية `INTERNET` أو `CAMERA` أو الموقع أو جهات الاتصال.
+- **ملاحظة اختيارية للعرض والطباعة فقط:**
+  - إمكانية إضافة ملاحظة متعددة الأسطر مع اختيار موضعها (**فوق QR** أو **أسفل QR**).
+  - لا تُضاف الملاحظة مطلقًا إلى محتوى vCard داخل QR.
+  - عند عدم وجود ملاحظة يُعرض ويُطبع ويُصدّر رمز QR وحده فقط دون أي بيانات شخصية خارجه.
+- **محرك رسم موحّد (`QrCardRenderer`):** المعاينة داخل التطبيق، وتصدير PNG إلى المعرض (`MediaStore`) أو عبر منتقي الملفات (`SAF`)، والمشاركة عبر `FileProvider`، والطباعة عبر **Android Print Framework** تستخدم كلها نفس منطق الرسم الموحّد.
+- **الخصوصية والنسخ الاحتياطي:** البيانات محفوظة محليًا في **DataStore Preferences** (تخزين داخلي معزول للتطبيق بدون تشفير إضافي على مستوى التطبيق)، مع تعطيل النسخ الاحتياطي السحابي ونقل الجهاز (`android:allowBackup="false"` وقواعد الاستثناء في `backup_rules.xml` و`data_extraction_rules.xml`).
 
 ---
 
-## بنية المشروع
+## متطلبات البناء والتشغيل
 
-```text
-app/src/main/java/com/example/
-├── MainActivity.kt
-├── data/
-│   └── CardPreferencesDataSource.kt
-├── model/
-│   └── PersonalCard.kt
-├── printing/
-│   └── QrPrintHelper.kt
-├── qr/
-│   ├── QrCodeGenerator.kt
-│   └── VCardGenerator.kt
-├── repository/
-│   └── PersonalCardRepository.kt
-├── ui/
-│   ├── components/
-│   │   └── CommonComponents.kt
-│   ├── navigation/
-│   │   └── PersonalQrNavGraph.kt
-│   ├── screens/
-│   │   ├── CardEditorScreen.kt
-│   │   ├── HomeScreen.kt
-│   │   ├── QrDisplayScreen.kt
-│   │   └── SettingsInfoScreen.kt
-│   └── theme/
-│       ├── Color.kt
-│       ├── Theme.kt
-│       └── Type.kt
-├── utils/
-│   ├── InputValidator.kt
-│   ├── QrImageExporter.kt
-│   └── ShareHelper.kt
-└── viewmodel/
-    └── PersonalQrViewModel.kt
-```
-
----
-
-## متطلبات التشغيل والبناء
-
-- **Android Studio:** الإصدار الأحدث (Meerkat / Narwhal أو أحدث)
-- **JDK:** Java 11 أو أحدث
-- **Gradle:** مضمّن عبر Gradle Wrapper (`./gradlew`)
+- **Android Studio:** الإصدار الأحدث المتوافق مع AGP 9.1.1 (مثل Android Studio Narwhal أو أحدث)
+- **JDK:** **Java 21** (مطلوب لتشغيل Gradle 9.3.1 وAGP 9.1.1؛ مع استهداف Java 11 bytecode في التطبيق)
+- **Gradle Wrapper:** Gradle `9.3.1` (`gradlew` و`gradlew.bat`)
 - **الحد الأدنى لنظام أندرويد:** Android 7.0 (API 24)
 - **النسخة المستهدفة:** Android 16 (API 36)
 
-### خطوات البناء عبر الطرفية (CLI)
+### تجهيز مفتاح Debug عند الاستنساخ محليًا لأول مرة
 
-1. بناء نسخة Debug (APK):
-   ```bash
-   ./gradlew :app:assembleDebug
-   ```
-   سيتم إنشاء ملف APK في المسار:
-   `app/build/outputs/apk/debug/app-debug.apk`
+في حال عدم وجود ملف `debug.keystore` في جذر المشروع بعد الاستنساخ من GitHub:
 
-2. بناء نسخة Release (APK):
-   ```bash
-   ./gradlew :app:assembleRelease
-   ```
-   (يتطلب إعداد متغيرات توقيع الإصدار `KEYSTORE_PATH` و`STORE_PASSWORD` و`KEY_PASSWORD` في بيئة البناء، أو البناء عبر Android Studio: **Build > Generate Signed App Bundle / APK**).
+**على Linux / macOS:**
+```bash
+if [ -f debug.keystore.base64 ]; then
+  base64 -d debug.keystore.base64 > debug.keystore
+else
+  keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+fi
+```
 
-3. تشغيل الاختبارات المحلية واختبارات Robolectric:
-   ```bash
-   ./gradlew :app:testDebugUnitTest
-   ```
+**على Windows (PowerShell):**
+```powershell
+keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+```
+
+### أوامر البناء والاختبار
+
+**على Linux / macOS:**
+```bash
+./gradlew testDebugUnitTest
+./gradlew assembleDebug
+```
+
+**على Windows (CMD / PowerShell):**
+```bat
+gradlew.bat testDebugUnitTest
+gradlew.bat assembleDebug
+```
+
+مسار ملف Debug APK الناتج:
+`app/build/outputs/apk/debug/app-debug.apk`
 
 ---
 
-## ملاحظات حول توافق قراءة vCard 3.0 بالعربية
+## ملاحظات حول توافق vCard 3.0 بالعربية
 
 - يتم توليد رمز QR بترميز `UTF-8` ومستوى تصحيح أخطاء `ErrorCorrectionLevel.M` وهامش أمان (Quiet Zone) يساوي 4 وحدات لسهولة المسح والطباعة.
-- نظرًا لاختلاف قارئات الكاميرا المدمجة في بعض الهواتف القديمة جدًا: قد تحتاج بعض إصدارات أندرويد القديمة التي لا تدعم ترميز UTF-8 الافتراضي في vCard 3.0 إلى تطبيق كاميرا حديث أو Google Lens لقراءة الأحرف العربية، بينما تتعامل الكاميرات الحديثة في Android وiOS مع vCard 3.0 بترميز UTF-8 بشكل طبيعي.
+- عند تجاوز سعة QR القصوى يعرض التطبيق رسالة خطأ واضحة بالعربية دون تعطل.
+- تبقى ملاحظة توافق قارئات الكاميرا القديمة للأحرف العربية بدون تغيير: كاميرات Android الحديثة وGoogle Lens وiOS تدعم UTF-8 في vCard 3.0، بينما قد تتطلب الأجهزة القديمة جدًا قارئًا حديثًا.

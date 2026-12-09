@@ -3,9 +3,6 @@ package com.example.printing
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.os.Bundle
@@ -17,28 +14,29 @@ import android.print.PrintDocumentAdapter
 import android.print.PrintDocumentInfo
 import android.print.PrintManager
 import android.print.pdf.PrintedPdfDocument
+import com.example.model.NotesPosition
+import com.example.qr.QrCardRenderer
 import com.example.qr.QrCodeGenerator
 import java.io.FileOutputStream
-import java.io.IOException
 
 object QrPrintHelper {
 
     fun printQrCard(
         context: Context,
         vCardContent: String,
-        ownerName: String,
-        primaryPhone: String
+        notes: String,
+        notesPosition: NotesPosition
     ): Result<Unit> {
         return try {
             val printManager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager
                 ?: return Result.failure(IllegalStateException("خدمة الطباعة غير متوفرة على هذا الجهاز"))
 
-            val jobName = "QR_الشخصي_${ownerName.ifBlank { "Card" }}"
+            val jobName = "PersonalQR_Card"
             val adapter = QrPrintDocumentAdapter(
                 context = context,
                 vCardContent = vCardContent,
-                ownerName = ownerName,
-                primaryPhone = primaryPhone
+                notes = notes,
+                notesPosition = notesPosition
             )
             val attributes = PrintAttributes.Builder()
                 .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
@@ -56,12 +54,11 @@ object QrPrintHelper {
 class QrPrintDocumentAdapter(
     private val context: Context,
     private val vCardContent: String,
-    private val ownerName: String,
-    private val primaryPhone: String
+    private val notes: String,
+    private val notesPosition: NotesPosition
 ) : PrintDocumentAdapter() {
 
     private var pdfDocument: PrintedPdfDocument? = null
-    private var printAttributes: PrintAttributes? = null
 
     override fun onLayout(
         oldAttributes: PrintAttributes?,
@@ -70,10 +67,12 @@ class QrPrintDocumentAdapter(
         callback: LayoutResultCallback,
         extras: Bundle?
     ) {
+        pdfDocument?.close()
         pdfDocument = PrintedPdfDocument(context, newAttributes)
-        printAttributes = newAttributes
 
         if (cancellationSignal?.isCanceled == true) {
+            pdfDocument?.close()
+            pdfDocument = null
             callback.onLayoutCancelled()
             return
         }
@@ -97,36 +96,49 @@ class QrPrintDocumentAdapter(
             return
         }
 
-        val page = doc.startPage(0)
-        if (cancellationSignal?.isCanceled == true) {
-            doc.close()
-            pdfDocument = null
-            callback.onWriteCancelled()
-            return
-        }
-
+        var page: PdfDocument.Page? = null
         var qrBitmap: Bitmap? = null
         try {
+            page = doc.startPage(0)
+            if (cancellationSignal?.isCanceled == true) {
+                doc.finishPage(page)
+                page = null
+                callback.onWriteCancelled()
+                return
+            }
+
             qrBitmap = QrCodeGenerator.generateBitmap(
                 content = vCardContent,
                 sizePx = 1200
             )
+            val typeface = QrCardRenderer.loadNoteTypeface(context)
             drawCardOnCanvas(
                 canvas = page.canvas,
                 pageInfo = page.info,
                 qrBitmap = qrBitmap,
-                ownerName = ownerName,
-                primaryPhone = primaryPhone
+                notes = notes,
+                notesPosition = notesPosition,
+                typeface = typeface
             )
             doc.finishPage(page)
+            page = null
+
+            if (cancellationSignal?.isCanceled == true) {
+                callback.onWriteCancelled()
+                return
+            }
 
             FileOutputStream(destination.fileDescriptor).use { out ->
                 doc.writeTo(out)
+                out.flush()
             }
             callback.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
-        } catch (e: IOException) {
-            callback.onWriteFailed(e.message ?: "تعذر كتابة ملف الطباعة")
+        } catch (e: Exception) {
+            callback.onWriteFailed(e.localizedMessage ?: "تعذر كتابة ملف الطباعة")
         } finally {
+            page?.let {
+                runCatching { doc.finishPage(it) }
+            }
             qrBitmap?.let {
                 if (!it.isRecycled) it.recycle()
             }
@@ -142,60 +154,26 @@ class QrPrintDocumentAdapter(
 
     companion object {
         /**
-         * Draws a clean white printable page with the QR code centered, owner name below QR,
-         * and primary phone number below the name.
-         * Uses nearest-neighbor bitmap drawing (isFilterBitmap = false) so QR modules stay sharp.
+         * Delegates printable page rendering to the unified QrCardRenderer so print output
+         * strictly matches preview, PNG export, and sharing (QR + optional note only).
          */
         fun drawCardOnCanvas(
             canvas: Canvas,
             pageInfo: PdfDocument.PageInfo,
             qrBitmap: Bitmap,
-            ownerName: String,
-            primaryPhone: String
-        ) {
-            val pageWidth = pageInfo.pageWidth.toFloat()
-            val pageHeight = pageInfo.pageHeight.toFloat()
-
-            // 1. Pure white page background
-            val backgroundPaint = Paint().apply {
-                color = Color.WHITE
-                style = Paint.Style.FILL
-            }
-            canvas.drawRect(0f, 0f, pageWidth, pageHeight, backgroundPaint)
-
-            // 2. Crisp square QR code centered horizontally and vertically balanced
-            val maxQrSide = (minOf(pageWidth, pageHeight) * 0.56f).toInt().coerceAtLeast(120)
-            val qrLeft = ((pageWidth - maxQrSide) / 2f).toInt()
-            val qrTop = ((pageHeight * 0.44f) - (maxQrSide / 2f)).toInt().coerceAtLeast(36)
-            val destRect = Rect(qrLeft, qrTop, qrLeft + maxQrSide, qrTop + maxQrSide)
-
-            val bitmapPaint = Paint().apply {
-                isFilterBitmap = false
-                isAntiAlias = false
-                isDither = false
-            }
-            canvas.drawBitmap(qrBitmap, null, destRect, bitmapPaint)
-
-            // 3. Owner name centered below QR
-            val namePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.BLACK
-                textAlign = Paint.Align.CENTER
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                textSize = (pageWidth * 0.042f).coerceIn(18f, 34f)
-            }
-            val centerX = pageWidth / 2f
-            val nameY = destRect.bottom + (pageHeight * 0.055f)
-            canvas.drawText(ownerName.trim(), centerX, nameY, namePaint)
-
-            // 4. Primary phone number centered below name
-            val phonePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.DKGRAY
-                textAlign = Paint.Align.CENTER
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
-                textSize = (pageWidth * 0.032f).coerceIn(14f, 26f)
-            }
-            val phoneY = nameY + (pageHeight * 0.042f)
-            canvas.drawText(primaryPhone.trim(), centerX, phoneY, phonePaint)
+            notes: String,
+            notesPosition: NotesPosition,
+            typeface: Typeface? = null
+        ): QrCardRenderer.CardLayoutSpec {
+            return QrCardRenderer.drawCardOnCanvas(
+                canvas = canvas,
+                targetWidth = pageInfo.pageWidth,
+                targetHeight = pageInfo.pageHeight,
+                qrBitmap = qrBitmap,
+                notes = notes,
+                notesPosition = notesPosition,
+                typeface = typeface
+            )
         }
     }
 }

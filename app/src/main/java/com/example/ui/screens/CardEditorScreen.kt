@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,9 +17,13 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Chat
+import androidx.compose.material.icons.automirrored.outlined.Notes
 import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.ArrowDownward
+import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.Business
-import androidx.compose.material.icons.outlined.Chat
+import androidx.compose.material.icons.outlined.Clear
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.Home
@@ -31,9 +36,14 @@ import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.WorkOutline
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -51,6 +61,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.model.NotesPosition
 import com.example.model.PersonalCard
 import com.example.model.ValidationErrors
 import com.example.ui.components.CardTextField
@@ -65,6 +76,7 @@ fun CardEditorScreen(
     draftCard: PersonalCard,
     validationErrors: ValidationErrors,
     hasSavedCard: Boolean,
+    isBusy: Boolean,
     snackbarHostState: SnackbarHostState,
     onDraftChange: ((PersonalCard) -> PersonalCard) -> Unit,
     onGenerateQrClick: () -> Unit,
@@ -219,7 +231,7 @@ fun CardEditorScreen(
                         onValueChange = { value -> onDraftChange { it.copy(whatsappUrl = value) } },
                         label = stringResource(R.string.editor_whatsapp),
                         placeholder = stringResource(R.string.editor_whatsapp_hint),
-                        leadingIcon = Icons.Outlined.Chat,
+                        leadingIcon = Icons.AutoMirrored.Outlined.Chat,
                         errorText = validationErrors.whatsappUrlError,
                         keyboardType = KeyboardType.Uri,
                         forceLtrContent = true,
@@ -233,16 +245,150 @@ fun CardEditorScreen(
                         leadingIcon = Icons.Outlined.Apps,
                         errorText = validationErrors.officialAppUrlError,
                         keyboardType = KeyboardType.Uri,
-                        imeAction = ImeAction.Done,
+                        imeAction = ImeAction.Next,
                         forceLtrContent = true,
                         modifier = Modifier.testTag("input_official_app")
                     )
+                }
+
+                // Section 3: Optional Display/Print Note (outside QR, never included in vCard)
+                SectionCard(
+                    title = stringResource(R.string.editor_section_notes),
+                    icon = Icons.AutoMirrored.Outlined.Notes
+                ) {
+                    OutlinedTextField(
+                        value = draftCard.notes,
+                        onValueChange = { value -> onDraftChange { it.copy(notes = value) } },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("input_notes"),
+                        label = {
+                            Text(
+                                text = stringResource(R.string.editor_notes_label),
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        },
+                        placeholder = {
+                            Text(
+                                text = stringResource(R.string.editor_notes_hint),
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        },
+                        supportingText = {
+                            Text(
+                                text = stringResource(R.string.editor_notes_helper),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.Notes,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        },
+                        trailingIcon = if (draftCard.notes.isNotEmpty()) {
+                            {
+                                IconButton(
+                                    onClick = { onDraftChange { it.copy(notes = "") } },
+                                    modifier = Modifier.testTag("clear_notes_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Clear,
+                                        contentDescription = stringResource(R.string.editor_clear_notes)
+                                    )
+                                }
+                            }
+                        } else {
+                            null
+                        },
+                        singleLine = false,
+                        minLines = 3,
+                        maxLines = 5,
+                        textStyle = MaterialTheme.typography.bodyLarge,
+                        shape = MaterialTheme.shapes.medium,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = MaterialTheme.colorScheme.primary,
+                            unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+                            focusedContainerColor = MaterialTheme.colorScheme.surface,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.background
+                        )
+                    )
+
+                    Text(
+                        text = stringResource(R.string.editor_notes_position_label),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        FilterChip(
+                            selected = draftCard.notesPosition == NotesPosition.ABOVE_QR,
+                            onClick = {
+                                onDraftChange { it.copy(notesPosition = NotesPosition.ABOVE_QR) }
+                            },
+                            label = {
+                                Text(
+                                    text = stringResource(R.string.editor_notes_position_above),
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Outlined.ArrowUpward,
+                                    contentDescription = null
+                                )
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("notes_position_above"),
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                selectedLeadingIconColor = MaterialTheme.colorScheme.primary
+                            )
+                        )
+
+                        FilterChip(
+                            selected = draftCard.notesPosition == NotesPosition.BELOW_QR,
+                            onClick = {
+                                onDraftChange { it.copy(notesPosition = NotesPosition.BELOW_QR) }
+                            },
+                            label = {
+                                Text(
+                                    text = stringResource(R.string.editor_notes_position_below),
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Outlined.ArrowDownward,
+                                    contentDescription = null
+                                )
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("notes_position_below"),
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                selectedLeadingIconColor = MaterialTheme.colorScheme.primary
+                            )
+                        )
+                    }
                 }
 
                 // Actions
                 PrimaryActionButton(
                     text = stringResource(R.string.editor_generate_qr),
                     icon = Icons.Outlined.QrCode2,
+                    enabled = !isBusy,
                     onClick = onGenerateQrClick,
                     modifier = Modifier.testTag("generate_qr_button")
                 )
@@ -250,6 +396,7 @@ fun CardEditorScreen(
                 SecondaryActionButton(
                     text = stringResource(R.string.editor_save_data),
                     icon = Icons.Outlined.Save,
+                    enabled = !isBusy,
                     onClick = onSaveOnlyClick,
                     modifier = Modifier.testTag("save_card_button")
                 )
@@ -257,6 +404,7 @@ fun CardEditorScreen(
                 if (hasSavedCard) {
                     OutlinedButton(
                         onClick = { showDeleteDialog = true },
+                        enabled = !isBusy,
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 50.dp)

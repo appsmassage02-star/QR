@@ -4,12 +4,14 @@ import com.example.model.PersonalCard
 import com.example.utils.InputValidator
 
 /**
- * Generates standard vCard 3.0 (RFC 2426) payload directly from user inputs
- * using UTF-8 characters and omitting blank optional fields.
+ * Generates standard vCard 3.0 (RFC 2426) payload directly from user contact fields
+ * using UTF-8 characters, omitting blank optional fields, and folding long lines at
+ * UTF-8 code-point boundaries without ever including personal card display notes.
  */
 object VCardGenerator {
 
     private const val CRLF = "\r\n"
+    private const val MAX_LINE_OCTETS = 75
 
     fun generate(card: PersonalCard): String {
         val clean = InputValidator.sanitizeCardForStorage(card)
@@ -20,17 +22,17 @@ object VCardGenerator {
 
         // Structured N property (Family;Given;Additional;Prefix;Suffix) + FN
         val fullName = clean.fullName
-        lines += "N:${formatStructuredName(fullName)}"
-        lines += "FN:${escapeText(fullName)}"
+        lines += foldLineUtf8("N:${formatStructuredName(fullName)}")
+        lines += foldLineUtf8("FN:${escapeText(fullName)}")
 
         // Primary phone (preserving exact local/international format)
         if (clean.primaryPhone.isNotEmpty()) {
-            lines += "TEL;TYPE=CELL:${clean.primaryPhone}"
+            lines += foldLineUtf8("TEL;TYPE=CELL:${clean.primaryPhone}")
         }
 
         // Secondary phone if provided
         if (clean.secondaryPhone.isNotEmpty()) {
-            lines += "TEL;TYPE=VOICE:${clean.secondaryPhone}"
+            lines += foldLineUtf8("TEL;TYPE=VOICE:${clean.secondaryPhone}")
         }
 
         // Address only if city or streetAddress is non-empty
@@ -38,35 +40,69 @@ object VCardGenerator {
             // ADR format: PO Box;Extended;Street;Locality(City);Region;PostalCode;Country
             val streetEscaped = escapeText(clean.streetAddress)
             val cityEscaped = escapeText(clean.city)
-            lines += "ADR;TYPE=HOME:;;$streetEscaped;$cityEscaped;;;"
+            lines += foldLineUtf8("ADR;TYPE=HOME:;;$streetEscaped;$cityEscaped;;;")
         }
 
         if (clean.email.isNotEmpty()) {
-            lines += "EMAIL:${escapeText(clean.email)}"
+            lines += foldLineUtf8("EMAIL:${escapeText(clean.email)}")
         }
 
         if (clean.company.isNotEmpty()) {
-            lines += "ORG:${escapeText(clean.company)}"
+            lines += foldLineUtf8("ORG:${escapeText(clean.company)}")
         }
 
         if (clean.jobTitle.isNotEmpty()) {
-            lines += "TITLE:${escapeText(clean.jobTitle)}"
+            lines += foldLineUtf8("TITLE:${escapeText(clean.jobTitle)}")
         }
 
         if (clean.website.isNotEmpty()) {
-            lines += "URL:${escapeUrl(clean.website)}"
+            lines += foldLineUtf8("URL:${escapeUrl(clean.website)}")
         }
 
         if (clean.whatsappUrl.isNotEmpty()) {
-            lines += "URL;TYPE=WhatsApp:${escapeUrl(clean.whatsappUrl)}"
+            lines += foldLineUtf8("URL;TYPE=WhatsApp:${escapeUrl(clean.whatsappUrl)}")
         }
 
         if (clean.officialAppUrl.isNotEmpty()) {
-            lines += "URL;TYPE=App:${escapeUrl(clean.officialAppUrl)}"
+            lines += foldLineUtf8("URL;TYPE=App:${escapeUrl(clean.officialAppUrl)}")
         }
 
+        // Note: card.notes and card.notesPosition are intentionally NEVER included in vCard.
         lines += "END:VCARD"
         return lines.joinToString(separator = CRLF)
+    }
+
+    /**
+     * Folds a content line per RFC 2426 Section 2.6 (max 75 UTF-8 octets per line,
+     * folded with CRLF + single SPACE) while never splitting multi-byte UTF-8 code points
+     * or UTF-16 surrogate pairs.
+     */
+    internal fun foldLineUtf8(line: String, maxOctets: Int = MAX_LINE_OCTETS): String {
+        val rawBytes = line.toByteArray(Charsets.UTF_8)
+        if (rawBytes.size <= maxOctets) return line
+
+        val result = StringBuilder(line.length + 16)
+        var currentLineBytes = 0
+        var index = 0
+
+        while (index < line.length) {
+            val codePoint = line.codePointAt(index)
+            val charCount = Character.charCount(codePoint)
+            val chunk = line.substring(index, index + charCount)
+            val chunkBytes = chunk.toByteArray(Charsets.UTF_8).size
+
+            if (currentLineBytes > 0 && currentLineBytes + chunkBytes > maxOctets) {
+                result.append(CRLF).append(' ')
+                // The leading space counts as 1 octet on the continuation line
+                currentLineBytes = 1
+            }
+
+            result.append(chunk)
+            currentLineBytes += chunkBytes
+            index += charCount
+        }
+
+        return result.toString()
     }
 
     /**

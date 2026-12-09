@@ -1,5 +1,16 @@
 package com.example.model
 
+enum class NotesPosition {
+    ABOVE_QR,
+    BELOW_QR;
+
+    companion object {
+        fun fromStorage(raw: String?): NotesPosition {
+            return entries.firstOrNull { it.name == raw } ?: BELOW_QR
+        }
+    }
+}
+
 data class PersonalCard(
     val fullName: String = "",
     val primaryPhone: String = "",
@@ -11,10 +22,25 @@ data class PersonalCard(
     val company: String = "",
     val website: String = "",
     val whatsappUrl: String = "",
-    val officialAppUrl: String = ""
+    val officialAppUrl: String = "",
+    val notes: String = "",
+    val notesPosition: NotesPosition = NotesPosition.BELOW_QR
 ) {
     fun hasRequiredFields(): Boolean =
         fullName.isNotBlank() && primaryPhone.isNotBlank()
+
+    fun normalizedNotes(): String {
+        if (notes.isBlank()) return ""
+        return notes
+            .replace("\r\n", "\n")
+            .replace("\r", "\n")
+            .lines()
+            .map { it.trimEnd() }
+            .dropWhile { it.isBlank() }
+            .dropLastWhile { it.isBlank() }
+            .joinToString("\n")
+            .trim()
+    }
 }
 
 data class ValidationErrors(

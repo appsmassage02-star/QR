@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.HelpOutline
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Visibility
@@ -122,7 +122,7 @@ fun SettingsInfoScreen(
 
                 SectionCard(
                     title = stringResource(R.string.settings_how_to_use_title),
-                    icon = Icons.Outlined.HelpOutline
+                    icon = Icons.AutoMirrored.Outlined.HelpOutline
                 ) {
                     Text(
                         text = stringResource(R.string.settings_how_to_use_body),

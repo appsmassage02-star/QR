@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.model.NotesPosition
 import com.example.model.PersonalCard
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -35,6 +36,8 @@ class CardPreferencesDataSource(
         val WEBSITE = stringPreferencesKey("website")
         val WHATSAPP_URL = stringPreferencesKey("whatsapp_url")
         val OFFICIAL_APP_URL = stringPreferencesKey("official_app_url")
+        val NOTES = stringPreferencesKey("notes")
+        val NOTES_POSITION = stringPreferencesKey("notes_position")
     }
 
     val savedCard: Flow<PersonalCard?> = dataStore.data
@@ -52,6 +55,7 @@ class CardPreferencesDataSource(
             if (!hasCard || fullName.isBlank() || primaryPhone.isBlank()) {
                 null
             } else {
+                // Backward compatible with previously saved cards that lack notes/notes_position keys
                 PersonalCard(
                     fullName = fullName,
                     primaryPhone = primaryPhone,
@@ -63,7 +67,9 @@ class CardPreferencesDataSource(
                     company = prefs[Keys.COMPANY].orEmpty(),
                     website = prefs[Keys.WEBSITE].orEmpty(),
                     whatsappUrl = prefs[Keys.WHATSAPP_URL].orEmpty(),
-                    officialAppUrl = prefs[Keys.OFFICIAL_APP_URL].orEmpty()
+                    officialAppUrl = prefs[Keys.OFFICIAL_APP_URL].orEmpty(),
+                    notes = prefs[Keys.NOTES].orEmpty(),
+                    notesPosition = NotesPosition.fromStorage(prefs[Keys.NOTES_POSITION])
                 )
             }
         }
@@ -82,6 +88,8 @@ class CardPreferencesDataSource(
             prefs[Keys.WEBSITE] = card.website
             prefs[Keys.WHATSAPP_URL] = card.whatsappUrl
             prefs[Keys.OFFICIAL_APP_URL] = card.officialAppUrl
+            prefs[Keys.NOTES] = card.notes
+            prefs[Keys.NOTES_POSITION] = card.notesPosition.name
         }
     }
 

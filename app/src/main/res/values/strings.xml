@@ -33,6 +33,14 @@
     <string name="editor_whatsapp">رابط واتساب</string>
     <string name="editor_whatsapp_hint">مثال: https://wa.me/201012345678</string>
     <string name="editor_official_app_link">رابط التطبيق الرسمي</string>
+    <string name="editor_section_notes">ملاحظة اختيارية للعرض والطباعة</string>
+    <string name="editor_notes_label">ملاحظة اختيارية (تُعرض خارج رمز QR فقط)</string>
+    <string name="editor_notes_hint">مثال: يمكنك الاتصال بي في أوقات العمل الرسمية.</string>
+    <string name="editor_notes_helper">لا تُضاف الملاحظة إلى بيانات جهة الاتصال (vCard). اتركها فارغة لإظهار رمز QR فقط.</string>
+    <string name="editor_notes_position_label">موضع الملاحظة</string>
+    <string name="editor_notes_position_above">فوق QR</string>
+    <string name="editor_notes_position_below">أسفل QR</string>
+    <string name="editor_clear_notes">مسح الملاحظة</string>
     <string name="editor_generate_qr">إنشاء QR</string>
     <string name="editor_save_data">حفظ البيانات</string>
     <string name="editor_delete_card">حذف البطاقة</string>
@@ -53,7 +61,6 @@
 
     <string name="qr_screen_title">بطاقتك بصيغة QR</string>
     <string name="qr_code_content_desc">رمز الاستجابة السريعة لبطاقة التواصل الشخصية</string>
-    <string name="qr_scan_hint">وجّه كاميرا أي هاتف نحو الرمز لحفظ جهة الاتصال فورًا بدون إنترنت</string>
     <string name="qr_btn_edit">تعديل البيانات</string>
     <string name="qr_btn_save_png">حفظ QR كصورة PNG</string>
     <string name="qr_btn_share">مشاركة QR</string>
@@ -63,21 +70,21 @@
     <string name="qr_save_success">تم حفظ صورة رمز QR عالية الدقة في المعرض بنجاح</string>
     <string name="qr_save_error">تعذر حفظ الصورة: %1$s</string>
     <string name="qr_share_error">تعذر مشاركة الصورة: %1$s</string>
+    <string name="qr_share_error_no_app">لا يوجد تطبيق متاح للمشاركة على هذا الجهاز</string>
     <string name="qr_print_error">تعذر بدء الطباعة: %1$s</string>
     <string name="qr_share_chooser_title">مشاركة بطاقة QR الشخصية</string>
-    <string name="qr_share_text">بطاقة التواصل الشخصية لـ %1$s - امسح رمز QR بكاميرا الهاتف لحفظ جهة الاتصال مباشرة.</string>
     <string name="qr_empty_state">لا توجد بطاقة محضّرة حاليًا. أنشئ بطاقتك أولًا.</string>
 
     <string name="settings_title">الإعدادات والمعلومات</string>
     <string name="settings_app_version">الإصدار %1$s</string>
     <string name="settings_how_to_use_title">طريقة استخدام QR الشخصي</string>
-    <string name="settings_how_to_use_body">1. أدخل اسمك الكامل ورقم هاتفك وأي بيانات إضافية ترغب بها.\n2. اضغط على «إنشاء QR» لتوليد رمز يحتوي على بطاقة vCard قياسية.\n3. اعرض الرمز ليقوم الآخرون بمسحه بكاميرا هواتفهم، أو احفظه كصورة PNG، أو اطبعه، أو شاركه عبر التطبيقات.</string>
+    <string name="settings_how_to_use_body">1. أدخل اسمك الكامل ورقم هاتفك وأي بيانات إضافية ترغب بها.\n2. يمكنك إضافة ملاحظة اختيارية تظهر فوق رمز QR أو أسفله عند العرض والتصدير والطباعة دون إدراجها في بطاقة الاتصال.\n3. اضغط على «إنشاء QR» لتوليد الرمز، أو احفظه كصورة PNG، أو اطبعه، أو شاركه عبر التطبيقات.</string>
     <string name="settings_visibility_title">تنبيه حول قراءة البيانات</string>
     <string name="settings_visibility_body">تُخزَّن بيانات بطاقتك مباشرة داخل رمز QR نفسه بصيغة vCard 3.0. يمكن لأي شخص يقوم بمسح الرمز قراءة جميع الحقول التي اخترت إدراجها في البطاقة.</string>
     <string name="settings_offline_title">العمل بدون إنترنت</string>
     <string name="settings_offline_body">يتم إنشاء رمز QR وحفظ بياناتك وتصدير الصور والطباعة محليًا بالكامل على جهازك دون الحاجة للاتصال بالإنترنت.</string>
     <string name="settings_privacy_title">سياسة الخصوصية</string>
-    <string name="settings_privacy_body">يحترم تطبيق «QR الشخصي» خصوصيتك بالكامل:\n• لا يجمع التطبيق أي بيانات ولا يرسلها إلى أي خادم أو طرف ثالث.\n• لا يستخدم التطبيق صلاحية الإنترنت أو الكاميرا أو الموقع أو جهات الاتصال.\n• تُحفظ بيانات بطاقتك محليًا فقط على جهازك عبر DataStore، ويمكنك تعديلها أو حذفها في أي وقت.\n• عند مشاركة رمز QR أو عرضه للمسح، تصبح البيانات المضمّنة داخل الرمز متاحة لمن يمسحه.</string>
+    <string name="settings_privacy_body">يحترم تطبيق «QR الشخصي» خصوصيتك بالكامل:\n• لا يجمع التطبيق أي بيانات ولا يرسلها إلى أي خادم أو طرف ثالث.\n• لا يستخدم التطبيق صلاحية الإنترنت أو الكاميرا أو الموقع أو جهات الاتصال.\n• تُحفظ بيانات بطاقتك محليًا فقط على مساحة التخزين الخاصة بالتطبيق عبر DataStore مع تعطيل النسخ الاحتياطي السحابي ونقل الجهاز، ويمكنك تعديلها أو حذفها في أي وقت.\n• عند مشاركة رمز QR أو عرضه للمسح، تصبح البيانات المضمّنة داخل الرمز متاحة لمن يمسحه.</string>
 
     <string name="share_app_text">جرّب تطبيق «QR الشخصي» لإنشاء بطاقة تواصل شخصية في رمز QR يعمل بدون إنترنت وبخصوصية كاملة.</string>
     <string name="share_app_chooser">مشاركة تطبيق QR الشخصي</string>

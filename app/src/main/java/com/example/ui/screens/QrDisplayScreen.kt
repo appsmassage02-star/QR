@@ -11,12 +11,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -47,10 +49,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.PersonalCard
@@ -110,6 +109,9 @@ fun QrDisplayScreen(
                 }
             } else {
                 val imageBitmap = remember(qrBitmap) { qrBitmap.asImageBitmap() }
+                val aspectRatio = remember(qrBitmap) {
+                    qrBitmap.width.toFloat() / qrBitmap.height.toFloat().coerceAtLeast(1f)
+                }
 
                 Column(
                     modifier = Modifier
@@ -120,89 +122,39 @@ fun QrDisplayScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    // Clean, un-cluttered white QR presentation card with generous Quiet Zone
+                    // Unified QR card preview: displays ONLY the unified rendered QR (+ optional note if present).
+                    // Strictly no personal contact fields (name, phone, email, address, job, links) outside QR.
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = MaterialTheme.shapes.extraLarge,
                         colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surface
+                            containerColor = Color.White
                         ),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
-                        Column(
+                        BoxWithConstraints(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(20.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                                .background(Color.White)
+                                .padding(12.dp),
+                            contentAlignment = Alignment.Center
                         ) {
-                            // Pure white QR container preserving Quiet Zone, zero logos/overlays inside QR
-                            BoxWithConstraints(
-                                modifier = Modifier.fillMaxWidth(),
-                                contentAlignment = Alignment.Center
+                            val cardWidth = minOf(maxWidth, 340.dp).coerceAtLeast(220.dp)
+                            Surface(
+                                color = Color.White,
+                                modifier = Modifier.width(cardWidth)
                             ) {
-                                val qrDisplaySize = minOf(maxWidth - 16.dp, 300.dp).coerceAtLeast(200.dp)
-                                Surface(
-                                    color = Color.White,
-                                    shape = MaterialTheme.shapes.medium,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .background(Color.White)
-                                            .padding(14.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Image(
-                                            bitmap = imageBitmap,
-                                            contentDescription = stringResource(R.string.qr_code_content_desc),
-                                            modifier = Modifier
-                                                .size(qrDisplaySize)
-                                                .testTag("qr_code_image"),
-                                            contentScale = ContentScale.Fit,
-                                            filterQuality = FilterQuality.None
-                                        )
-                                    }
-                                }
-                            }
-
-                            Text(
-                                text = card.fullName,
-                                style = MaterialTheme.typography.headlineMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.testTag("qr_owner_name")
-                            )
-
-                            Text(
-                                text = card.primaryPhone,
-                                style = MaterialTheme.typography.titleLarge.merge(
-                                    TextStyle(textDirection = TextDirection.Ltr)
-                                ),
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.SemiBold,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.testTag("qr_owner_phone")
-                            )
-
-                            val subtitle = listOf(card.jobTitle, card.company)
-                                .filter { it.isNotBlank() }
-                                .joinToString(" • ")
-                            if (subtitle.isNotEmpty()) {
-                                Text(
-                                    text = subtitle,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center
+                                Image(
+                                    bitmap = imageBitmap,
+                                    contentDescription = stringResource(R.string.qr_code_content_desc),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .aspectRatio(aspectRatio)
+                                        .testTag("qr_code_image"),
+                                    contentScale = ContentScale.Fit,
+                                    filterQuality = FilterQuality.None
                                 )
                             }
-
-                            Text(
-                                text = stringResource(R.string.qr_scan_hint),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center
-                            )
                         }
                     }
 

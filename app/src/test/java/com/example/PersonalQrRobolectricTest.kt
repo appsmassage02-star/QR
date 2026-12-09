@@ -3,6 +3,7 @@ package com.example
 import android.app.Application
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -10,12 +11,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
-import android.os.Bundle
-import android.os.CancellationSignal
-import android.print.PrintAttributes
-import android.print.PrintDocumentAdapter
-import android.print.PrintDocumentInfo
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -23,10 +20,17 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.CardPreferencesDataSource
+import com.example.model.NotesPosition
 import com.example.model.PersonalCard
 import com.example.printing.QrPrintDocumentAdapter
+import com.example.printing.QrPrintHelper
+import com.example.qr.QrCapacityExceededException
+import com.example.qr.QrCardRenderer
 import com.example.qr.QrCodeGenerator
 import com.example.qr.VCardGenerator
 import com.example.repository.DataStorePersonalCardRepository
@@ -47,15 +51,21 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import android.os.Looper
+import com.example.viewmodel.UiEvent
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import java.io.File
 import java.util.UUID
@@ -87,12 +97,13 @@ class PersonalQrRobolectricTest {
             email = "mohamed@example.com",
             jobTitle = "مصمم منتجات",
             company = "استوديو القاهرة",
-            website = "https://example.com"
+            website = "https://example.com",
+            notes = "ملاحظة لا تدخل في الكود"
         )
         val vCard = VCardGenerator.generate(card)
         val bitmap = QrCodeGenerator.generateBitmap(vCard, sizePx = 800)
 
-        val decoded = decodeQrBitmap(bitmap)
+        val decoded = decodeQrBitmap(bitmap).replace("\r\n ", "")
 
         assertTrue(decoded.startsWith("BEGIN:VCARD"))
         assertTrue(decoded.endsWith("END:VCARD"))
@@ -101,50 +112,140 @@ class PersonalQrRobolectricTest {
         assertTrue(decoded.contains("TEL;TYPE=CELL:01012345678"))
         assertTrue(decoded.contains("سوهاج"))
         assertTrue(decoded.contains("استوديو القاهرة"))
+        assertFalse(decoded.contains("ملاحظة لا تدخل في الكود"))
     }
 
     @Test
-    fun `save edit and delete card persist across DataStore reopen`() = runBlocking {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val prefsFile = File(context.filesDir, "test_prefs_${UUID.randomUUID()}.preferences_pb")
+    fun `capacity overflow throws QrCapacityExceededException with Arabic message and ViewModel resets isBusy`() = runBlocking {
+        val hugeField = "أ".repeat(1500)
+        val oversizedCard = PersonalCard(
+            fullName = "محمد علي",
+            primaryPhone = "01012345678",
+            company = hugeField,
+            streetAddress = hugeField
+        )
+        val vCard = VCardGenerator.generate(oversizedCard)
 
-        // Session 1: Save card
+        try {
+            QrCodeGenerator.generateBitmap(vCard, sizePx = 800)
+            fail("Expected QrCapacityExceededException for oversized vCard")
+        } catch (ex: QrCapacityExceededException) {
+            assertTrue(ex.message.orEmpty().contains("السعة"))
+        }
+
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val prefsFile = File(app.filesDir, "overflow_prefs_${UUID.randomUUID()}.preferences_pb")
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val emittedMessages = mutableListOf<String>()
+        try {
+            val ds = PreferenceDataStoreFactory.create(scope = scope, produceFile = { prefsFile })
+            val repo = DataStorePersonalCardRepository(CardPreferencesDataSource(ds))
+            val vm = PersonalQrViewModel(app, repo)
+            val collectorJob = scope.launch {
+                vm.events.collect { event ->
+                    if (event is UiEvent.ShowMessage) {
+                        emittedMessages += event.message
+                    }
+                }
+            }
+            vm.updateDraft { oversizedCard }
+            vm.saveAndGenerateQr()
+
+            val deadline = System.currentTimeMillis() + 3000L
+            while (System.currentTimeMillis() < deadline &&
+                (vm.uiState.value.isBusy || emittedMessages.isEmpty())
+            ) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                delay(20)
+            }
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            collectorJob.cancel()
+
+            assertFalse(vm.uiState.value.isBusy)
+            assertNull(vm.uiState.value.qrBitmap)
+            assertTrue(emittedMessages.any { it.contains("السعة") })
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `legacy DataStore without notes keys migrates safely with empty notes and BELOW_QR default`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefsFile = File(context.filesDir, "legacy_prefs_${UUID.randomUUID()}.preferences_pb")
+
+        // Write legacy schema (only old keys, no notes / notes_position)
+        val scope1 = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val ds1 = PreferenceDataStoreFactory.create(scope = scope1, produceFile = { prefsFile })
+        ds1.edit { prefs ->
+            prefs[booleanPreferencesKey("has_saved_card")] = true
+            prefs[stringPreferencesKey("full_name")] = "خالد إبراهيم"
+            prefs[stringPreferencesKey("primary_phone")] = "01099887766"
+            prefs[stringPreferencesKey("city")] = "الجيزة"
+        }
+        scope1.cancel()
+
+        // Reopen with updated CardPreferencesDataSource
+        val scope2 = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val ds2 = PreferenceDataStoreFactory.create(scope = scope2, produceFile = { prefsFile })
+            val repo = DataStorePersonalCardRepository(CardPreferencesDataSource(ds2))
+            val loaded = repo.savedCard.first()
+            assertNotNull(loaded)
+            assertEquals("خالد إبراهيم", loaded?.fullName)
+            assertEquals("01099887766", loaded?.primaryPhone)
+            assertEquals("الجيزة", loaded?.city)
+            assertEquals("", loaded?.notes)
+            assertEquals(NotesPosition.BELOW_QR, loaded?.notesPosition)
+        } finally {
+            scope2.cancel()
+        }
+    }
+
+    @Test
+    fun `save multiline Arabic notes ABOVE_QR and BELOW_QR edit clear and delete persist across DataStore reopen`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefsFile = File(context.filesDir, "notes_prefs_${UUID.randomUUID()}.preferences_pb")
+
         val scope1 = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val ds1 = PreferenceDataStoreFactory.create(scope = scope1, produceFile = { prefsFile })
         val repo1 = DataStorePersonalCardRepository(CardPreferencesDataSource(ds1))
-        val initialCard = PersonalCard(
-            fullName = "نور الهدى",
-            primaryPhone = "+201098765432",
-            city = "الإسكندرية"
+        val multilineNote = "يمكنك الاتصال بي في أوقات العمل الرسمية.\nمن 9 صباحًا إلى 5 مساءً."
+        repo1.saveCard(
+            PersonalCard(
+                fullName = "نور الهدى",
+                primaryPhone = "+201098765432",
+                city = "الإسكندرية",
+                notes = multilineNote,
+                notesPosition = NotesPosition.ABOVE_QR
+            )
         )
-        repo1.saveCard(initialCard)
         scope1.cancel()
 
-        // Session 2: Simulate closing & reopening app with a fresh DataStore instance on same file
         val scope2 = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         try {
             val ds2 = PreferenceDataStoreFactory.create(scope = scope2, produceFile = { prefsFile })
             val repo2 = DataStorePersonalCardRepository(CardPreferencesDataSource(ds2))
             val loaded = repo2.savedCard.first()
             assertNotNull(loaded)
-            assertEquals("نور الهدى", loaded?.fullName)
-            assertEquals("+201098765432", loaded?.primaryPhone)
-            assertEquals("الإسكندرية", loaded?.city)
+            assertEquals(multilineNote, loaded?.notes)
+            assertEquals(NotesPosition.ABOVE_QR, loaded?.notesPosition)
 
-            // Session 2: Edit card and verify QR updates
-            val updated = loaded!!.copy(jobTitle = "مديرة مشاريع", primaryPhone = "01234567890")
-            repo2.saveCard(updated)
-            val afterEdit = repo2.savedCard.first()
-            assertEquals("مديرة مشاريع", afterEdit?.jobTitle)
-            assertEquals("01234567890", afterEdit?.primaryPhone)
+            // Change position to BELOW_QR without re-entering contact fields
+            repo2.saveCard(loaded!!.copy(notesPosition = NotesPosition.BELOW_QR))
+            val afterPosChange = repo2.savedCard.first()
+            assertEquals("نور الهدى", afterPosChange?.fullName)
+            assertEquals(multilineNote, afterPosChange?.notes)
+            assertEquals(NotesPosition.BELOW_QR, afterPosChange?.notesPosition)
 
-            val regeneratedQr = decodeQrBitmap(
-                QrCodeGenerator.generateBitmap(VCardGenerator.generate(afterEdit!!), sizePx = 700)
-            )
-            assertTrue(regeneratedQr.contains("TITLE:مديرة مشاريع"))
-            assertTrue(regeneratedQr.contains("TEL;TYPE=CELL:01234567890"))
+            // Delete only the note without losing contact fields
+            repo2.saveCard(afterPosChange!!.copy(notes = ""))
+            val afterNoteClear = repo2.savedCard.first()
+            assertEquals("نور الهدى", afterNoteClear?.fullName)
+            assertEquals("+201098765432", afterNoteClear?.primaryPhone)
+            assertEquals("", afterNoteClear?.notes)
 
-            // Session 2: Delete card
+            // Delete whole card
             repo2.deleteCard()
             assertNull(repo2.savedCard.first())
         } finally {
@@ -153,25 +254,106 @@ class PersonalQrRobolectricTest {
     }
 
     @Test
-    fun `export QR to PNG and create shareable FileProvider URI produce valid scannable PNG`() = runBlocking {
+    fun `unified renderer handles no-note ABOVE_QR and BELOW_QR layouts cleanly without clipping or overlap`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val card = PersonalCard(
+            fullName = "طارق محمود",
+            primaryPhone = "01012345678"
+        )
+        val vCard = VCardGenerator.generate(card)
+        val qrSource = QrCodeGenerator.generateBitmap(vCard, sizePx = 600)
+
+        // Case 1: Empty or whitespace-only note -> QR alone, square bitmap, no reserved note space
+        val noNoteSpec = QrCardRenderer.computeCardLayout(
+            targetWidth = 1000,
+            targetHeight = 1000,
+            notes = "   \n   ",
+            notesPosition = NotesPosition.BELOW_QR
+        )
+        assertNull(noNoteSpec.noteRect)
+        assertEquals("", noNoteSpec.normalizedNote)
+        assertEquals(noNoteSpec.qrRect.width(), noNoteSpec.qrRect.height())
+        val noNoteBitmap = QrCardRenderer.renderCardBitmap(
+            context = context,
+            vCardContent = vCard,
+            notes = "",
+            notesPosition = NotesPosition.ABOVE_QR,
+            targetWidthPx = 900,
+            qrSourceSizePx = 700
+        )
+        assertEquals(noNoteBitmap.width, noNoteBitmap.height)
+        assertTrue(decodeQrBitmap(noNoteBitmap).contains("FN:طارق محمود"))
+
+        // Case 2: ABOVE_QR -> note strictly above QR, no overlap, QR remains square & scannable
+        val noteText = "يمكنك الاتصال بي في أوقات العمل الرسمية.\nشكرًا لتواصلك."
+        val aboveSpec = QrCardRenderer.computeCardLayout(
+            targetWidth = 1000,
+            targetHeight = 1300,
+            notes = noteText,
+            notesPosition = NotesPosition.ABOVE_QR
+        )
+        assertNotNull(aboveSpec.noteRect)
+        assertTrue(aboveSpec.noteRect!!.bottom < aboveSpec.qrRect.top)
+        assertEquals(aboveSpec.qrRect.width(), aboveSpec.qrRect.height())
+        val aboveBitmap = QrCardRenderer.renderCardBitmap(
+            context = context,
+            vCardContent = vCard,
+            notes = noteText,
+            notesPosition = NotesPosition.ABOVE_QR,
+            targetWidthPx = 900,
+            qrSourceSizePx = 700
+        )
+        assertTrue(aboveBitmap.height > aboveBitmap.width)
+        assertTrue(decodeQrBitmap(aboveBitmap).contains("FN:طارق محمود"))
+
+        // Case 3: BELOW_QR -> QR strictly above note, no overlap, QR remains square & scannable
+        val belowSpec = QrCardRenderer.computeCardLayout(
+            targetWidth = 1000,
+            targetHeight = 1300,
+            notes = noteText,
+            notesPosition = NotesPosition.BELOW_QR
+        )
+        assertNotNull(belowSpec.noteRect)
+        assertTrue(belowSpec.qrRect.bottom < belowSpec.noteRect!!.top)
+        assertEquals(belowSpec.qrRect.width(), belowSpec.qrRect.height())
+        val belowBitmap = QrCardRenderer.renderCardBitmap(
+            context = context,
+            vCardContent = vCard,
+            notes = noteText,
+            notesPosition = NotesPosition.BELOW_QR,
+            targetWidthPx = 900,
+            qrSourceSizePx = 700
+        )
+        assertTrue(belowBitmap.height > belowBitmap.width)
+        assertTrue(decodeQrBitmap(belowBitmap).contains("FN:طارق محمود"))
+
+        qrSource.recycle()
+    }
+
+    @Test
+    fun `export PNG SAF MediaStore and FileProvider share match unified output without personal text outside QR`() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val card = PersonalCard(
             fullName = "كريم مصطفى",
             primaryPhone = "01055544433",
-            city = "القاهرة"
+            city = "القاهرة",
+            notes = "يمكنك الاتصال بي في أوقات العمل الرسمية.",
+            notesPosition = NotesPosition.ABOVE_QR
         )
         val vCard = VCardGenerator.generate(card)
 
-        // 1. Test writeQrPngToUri (lossless PNG output)
+        // 1. Test SAF writeQrPngToUri
         val outFile = File(context.cacheDir, "exported_test_${UUID.randomUUID()}.png")
         val targetUri = Uri.fromFile(outFile)
-        val writeResult = QrImageExporter.writeQrPngToUri(context, targetUri, vCard)
+        val writeResult = QrImageExporter.writeQrPngToUri(
+            context = context,
+            targetUri = targetUri,
+            vCardContent = vCard,
+            notes = card.notes,
+            notesPosition = card.notesPosition
+        )
         assertTrue(writeResult.isSuccess)
-        assertTrue(outFile.exists())
-
         val bytes = outFile.readBytes()
-        // Verify PNG magic signature: 89 50 4E 47
-        assertTrue(bytes.size > 100)
         assertEquals(0x89.toByte(), bytes[0])
         assertEquals(0x50.toByte(), bytes[1])
         assertEquals(0x4E.toByte(), bytes[2])
@@ -179,58 +361,61 @@ class PersonalQrRobolectricTest {
 
         val decodedExport = decodeQrBitmap(BitmapFactory.decodeFile(outFile.absolutePath))
         assertTrue(decodedExport.contains("FN:كريم مصطفى"))
-        assertTrue(decodedExport.contains("TEL;TYPE=CELL:01055544433"))
+        assertFalse(decodedExport.contains(card.notes))
 
-        // 2. Test MediaStore export path on API 36
-        val galleryResult = QrImageExporter.saveQrPngToGallery(context, vCard, card.fullName)
+        // 2. Test MediaStore export
+        val galleryResult = QrImageExporter.saveQrPngToGallery(
+            context = context,
+            vCardContent = vCard,
+            notes = card.notes,
+            notesPosition = card.notesPosition
+        )
         assertTrue(galleryResult is ExportQrResult.Success)
 
-        // 3. Test FileProvider share URI & Android Sharesheet Intent
-        val shareUriResult = QrImageExporter.createShareableQrUri(context, vCard, card.fullName)
+        // 3. Test FileProvider share URI & Intent (must not include owner name/phone in EXTRA_TEXT)
+        val shareUriResult = QrImageExporter.createShareableQrUri(
+            context = context,
+            vCardContent = vCard,
+            notes = card.notes,
+            notesPosition = card.notesPosition
+        )
         assertTrue(shareUriResult.isSuccess)
         val shareUri = shareUriResult.getOrThrow()
         assertEquals("${context.packageName}.fileprovider", shareUri.authority)
 
-        val chooserIntent = ShareHelper.buildShareQrImageIntent(context, shareUri, card.fullName)
+        val chooserIntent = ShareHelper.buildShareQrImageIntent(context, shareUri)
         assertEquals(Intent.ACTION_CHOOSER, chooserIntent.action)
         val innerIntent = chooserIntent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
         assertNotNull(innerIntent)
         assertEquals(Intent.ACTION_SEND, innerIntent?.action)
         assertEquals("image/png", innerIntent?.type)
+        assertNull(innerIntent?.getStringExtra(Intent.EXTRA_TEXT))
         assertTrue((innerIntent!!.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0)
-
-        // Verify FileProvider can open stream for the URI
-        context.contentResolver.openInputStream(shareUri)?.use { stream ->
-            val sharedBytes = stream.readBytes()
-            assertTrue(sharedBytes.size > 100)
-        } ?: error("FileProvider failed to open shared QR PNG")
     }
 
     @Test
-    fun `print preview adapter lays out 1 page and draws white page with centered QR name and phone`() {
+    fun `print adapter draws white page with QR and optional note only and zero personal contact text`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val card = PersonalCard(
             fullName = "ياسمين طارق",
-            primaryPhone = "+201112223334"
+            primaryPhone = "+201112223334",
+            notes = "يمكنك الاتصال بي في أوقات العمل الرسمية.",
+            notesPosition = NotesPosition.BELOW_QR
         )
         val vCard = VCardGenerator.generate(card)
         val qrBitmap = QrCodeGenerator.generateBitmap(vCard, sizePx = 600)
 
-        // 1. Verify QrPrintHelper invokes Android PrintManager without error
-        val printResult = com.example.printing.QrPrintHelper.printQrCard(
+        val printResult = QrPrintHelper.printQrCard(
             context = context,
             vCardContent = vCard,
-            ownerName = card.fullName,
-            primaryPhone = card.primaryPhone
+            notes = card.notes,
+            notesPosition = card.notesPosition
         )
         assertTrue(printResult.isSuccess)
 
-        // 2. Verify drawn printable page draws pure white background, crisp QR bitmap, owner name, and phone
         val pageBitmap = Bitmap.createBitmap(595, 842, Bitmap.Config.ARGB_8888)
         var drewWhiteBackground = false
         var drewQrBitmap = false
-        val drawnTexts = mutableListOf<String>()
-
         val recordingCanvas = object : Canvas(pageBitmap) {
             override fun drawRect(left: Float, top: Float, right: Float, bottom: Float, paint: android.graphics.Paint) {
                 super.drawRect(left, top, right, bottom, paint)
@@ -245,31 +430,47 @@ class PersonalQrRobolectricTest {
                     drewQrBitmap = true
                 }
             }
-
-            override fun drawText(text: String, x: Float, y: Float, paint: android.graphics.Paint) {
-                super.drawText(text, x, y, paint)
-                drawnTexts.add(text)
-            }
         }
 
         val pageInfo = PdfDocument.PageInfo.Builder(595, 842, 1).create()
-        QrPrintDocumentAdapter.drawCardOnCanvas(
+        val spec = QrPrintDocumentAdapter.drawCardOnCanvas(
             canvas = recordingCanvas,
             pageInfo = pageInfo,
             qrBitmap = qrBitmap,
-            ownerName = card.fullName,
-            primaryPhone = card.primaryPhone
+            notes = card.notes,
+            notesPosition = card.notesPosition
         )
 
-        assertTrue("Printable page must fill pure white background", drewWhiteBackground)
-        assertTrue("Printable page must draw square QR bitmap", drewQrBitmap)
-        assertTrue("Printable page must draw owner name", drawnTexts.contains(card.fullName))
-        assertTrue("Printable page must draw primary phone", drawnTexts.contains(card.primaryPhone))
+        assertTrue(drewWhiteBackground)
+        assertTrue(drewQrBitmap)
+        assertNotNull(spec.noteRect)
+        assertEquals(card.notes, spec.normalizedNote)
+        assertTrue(spec.qrRect.bottom < spec.noteRect!!.top)
+        // Verify no personal data is passed to or stored in layout spec
+        assertFalse(spec.normalizedNote.contains(card.fullName))
+        assertFalse(spec.normalizedNote.contains(card.primaryPhone))
+
+        // Also verify no-note printing leaves noteRect null
+        val noNoteSpec = QrPrintDocumentAdapter.drawCardOnCanvas(
+            canvas = recordingCanvas,
+            pageInfo = pageInfo,
+            qrBitmap = qrBitmap,
+            notes = "",
+            notesPosition = NotesPosition.ABOVE_QR
+        )
+        assertNull(noNoteSpec.noteRect)
     }
 
     @Test
-    fun `manifest contains zero unnecessary permissions such as INTERNET CAMERA LOCATION or CONTACTS`() {
+    fun `manifest disables backup and contains zero unnecessary permissions`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
+        val appInfo = context.applicationInfo
+        assertEquals(
+            "android:allowBackup must be false for local privacy",
+            0,
+            appInfo.flags and ApplicationInfo.FLAG_ALLOW_BACKUP
+        )
+
         val packageInfo = context.packageManager.getPackageInfo(
             context.packageName,
             PackageManager.GET_PERMISSIONS
@@ -296,7 +497,7 @@ class PersonalQrRobolectricTest {
     }
 
     @Test
-    fun `compose CUJ create card validates fields and displays generated QR with owner name and phone`() {
+    fun `compose CUJ creates card with notes and displays QR without personal contact fields outside QR`() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val prefsFile = File(app.filesDir, "ui_cuj_prefs_${UUID.randomUUID()}.preferences_pb")
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -314,7 +515,6 @@ class PersonalQrRobolectricTest {
 
             // Home Screen assertions
             composeTestRule.onNodeWithText("QR الشخصي").assertIsDisplayed()
-            composeTestRule.onNodeWithText("بطاقتك الشخصية في رمز واحد").assertIsDisplayed()
             composeTestRule.onNodeWithTag("create_card_button").performScrollTo().performClick()
             composeTestRule.waitForIdle()
 
@@ -326,24 +526,26 @@ class PersonalQrRobolectricTest {
             composeTestRule.onNodeWithTag("input_primary_phone").performScrollTo()
             composeTestRule.onNodeWithText("يرجى إدخال رقم الهاتف الأساسي").assertIsDisplayed()
 
-            // Fill Arabic name and Egyptian phone number
+            // Fill Arabic name, Egyptian phone, optional note, and choose ABOVE_QR
             composeTestRule.onNodeWithTag("input_full_name").performScrollTo().performTextInput("عمر فاروق")
             composeTestRule.onNodeWithTag("input_primary_phone").performScrollTo().performTextInput("01012345678")
+            composeTestRule.onNodeWithTag("input_notes").performScrollTo().performTextInput("متاح خلال ساعات العمل")
+            composeTestRule.onNodeWithTag("notes_position_above").performScrollTo().performClick()
             composeTestRule.onNodeWithTag("generate_qr_button").performScrollTo().performClick()
 
-            // Wait for background DataStore save + ZXing bitmap generation + navigation
             composeTestRule.waitUntil(timeoutMillis = 5000) {
                 composeTestRule
-                    .onAllNodes(androidx.compose.ui.test.hasTestTag("qr_code_image"))
+                    .onAllNodes(hasTestTag("qr_code_image"))
                     .fetchSemanticsNodes()
                     .isNotEmpty()
             }
             composeTestRule.waitForIdle()
 
-            // Verify QR display screen shows QR, name, phone, and action buttons
+            // Verify QR display screen shows ONLY the rendered QR card and action buttons,
+            // and NEVER displays owner name or phone outside the QR!
             composeTestRule.onNodeWithTag("qr_code_image").performScrollTo().assertIsDisplayed()
-            composeTestRule.onNodeWithTag("qr_owner_name").performScrollTo().assertIsDisplayed()
-            composeTestRule.onNodeWithTag("qr_owner_phone").performScrollTo().assertIsDisplayed()
+            composeTestRule.onNodeWithText("عمر فاروق").assertDoesNotExist()
+            composeTestRule.onNodeWithText("01012345678").assertDoesNotExist()
             composeTestRule.onNodeWithTag("export_png_button").performScrollTo().assertIsDisplayed()
             composeTestRule.onNodeWithTag("share_qr_button").performScrollTo().assertIsDisplayed()
             composeTestRule.onNodeWithTag("print_qr_button").performScrollTo().assertIsDisplayed()

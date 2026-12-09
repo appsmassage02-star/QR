@@ -10,14 +10,11 @@ object ShareHelper {
 
     fun buildShareQrImageIntent(
         context: Context,
-        imageUri: Uri,
-        ownerName: String
+        imageUri: Uri
     ): Intent {
-        val shareText = context.getString(R.string.qr_share_text, ownerName)
         val sendIntent = Intent(Intent.ACTION_SEND).apply {
             type = "image/png"
             putExtra(Intent.EXTRA_STREAM, imageUri)
-            putExtra(Intent.EXTRA_TEXT, shareText)
             putExtra(Intent.EXTRA_SUBJECT, context.getString(R.string.qr_share_chooser_title))
             clipData = ClipData.newUri(context.contentResolver, "QR Code", imageUri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

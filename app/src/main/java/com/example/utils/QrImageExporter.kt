@@ -8,7 +8,8 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import androidx.core.content.FileProvider
-import com.example.qr.QrCodeGenerator
+import com.example.model.NotesPosition
+import com.example.qr.QrCardRenderer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -23,34 +24,37 @@ sealed class ExportQrResult {
 
 object QrImageExporter {
 
-    private const val EXPORT_QR_SIZE_PX = 1400
+    private const val EXPORT_CARD_WIDTH_PX = 1400
+    private const val EXPORT_QR_SOURCE_PX = 1200
     private const val SHARED_QR_DIR = "shared_qr"
     private const val PICTURES_SUBFOLDER = "PersonalQR"
 
-    fun buildExportFileName(fullName: String, timestampMillis: Long = System.currentTimeMillis()): String {
-        val safeName = fullName.trim()
-            .replace(Regex("[^\\p{L}\\p{N}_-]+"), "_")
-            .trim('_')
-            .take(32)
-            .ifEmpty { "personal_card" }
-        return "QR_${safeName}_$timestampMillis.png"
+    fun buildExportFileName(timestampMillis: Long = System.currentTimeMillis()): String {
+        return "PersonalQR_$timestampMillis.png"
     }
 
     suspend fun saveQrPngToGallery(
         context: Context,
         vCardContent: String,
-        fullName: String
+        notes: String,
+        notesPosition: NotesPosition
     ): ExportQrResult = withContext(Dispatchers.IO) {
-        val fileName = buildExportFileName(fullName)
+        val fileName = buildExportFileName()
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             return@withContext ExportQrResult.RequiresSafDocument(fileName)
         }
 
-        val bitmap = QrCodeGenerator.generateBitmap(
-            content = vCardContent,
-            sizePx = EXPORT_QR_SIZE_PX
-        )
+        var bitmap: Bitmap? = null
         try {
+            bitmap = QrCardRenderer.renderCardBitmap(
+                context = context,
+                vCardContent = vCardContent,
+                notes = notes,
+                notesPosition = notesPosition,
+                targetWidthPx = EXPORT_CARD_WIDTH_PX,
+                qrSourceSizePx = EXPORT_QR_SOURCE_PX
+            )
+
             val resolver = context.contentResolver
             val contentValues = ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
@@ -72,6 +76,7 @@ object QrImageExporter {
                     if (!written) {
                         throw IOException("فشل ضغط الصورة بصيغة PNG")
                     }
+                    stream.flush()
                 } ?: throw IOException("تعذر فتح مسار الحفظ")
 
                 val completedValues = ContentValues().apply {
@@ -80,14 +85,14 @@ object QrImageExporter {
                 resolver.update(itemUri, completedValues, null, null)
                 ExportQrResult.Success(itemUri, fileName)
             } catch (e: Exception) {
-                resolver.delete(itemUri, null, null)
+                runCatching { resolver.delete(itemUri, null, null) }
                 ExportQrResult.Failure(e.localizedMessage ?: "حدث خطأ أثناء حفظ الصورة")
             }
         } catch (e: Exception) {
             ExportQrResult.Failure(e.localizedMessage ?: "حدث خطأ غير متوقع أثناء الحفظ")
         } finally {
-            if (!bitmap.isRecycled) {
-                bitmap.recycle()
+            bitmap?.let {
+                if (!it.isRecycled) it.recycle()
             }
         }
     }
@@ -95,25 +100,33 @@ object QrImageExporter {
     suspend fun writeQrPngToUri(
         context: Context,
         targetUri: Uri,
-        vCardContent: String
+        vCardContent: String,
+        notes: String,
+        notesPosition: NotesPosition
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        val bitmap = QrCodeGenerator.generateBitmap(
-            content = vCardContent,
-            sizePx = EXPORT_QR_SIZE_PX
-        )
+        var bitmap: Bitmap? = null
         try {
+            bitmap = QrCardRenderer.renderCardBitmap(
+                context = context,
+                vCardContent = vCardContent,
+                notes = notes,
+                notesPosition = notesPosition,
+                targetWidthPx = EXPORT_CARD_WIDTH_PX,
+                qrSourceSizePx = EXPORT_QR_SOURCE_PX
+            )
             context.contentResolver.openOutputStream(targetUri)?.use { stream ->
                 val written = bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
                 if (!written) {
                     throw IOException("فشل حفظ ملف PNG")
                 }
+                stream.flush()
             } ?: throw IOException("تعذر فتح الوجهة المختارة للحفظ")
             Result.success(Unit)
         } catch (e: Exception) {
             Result.failure(e)
         } finally {
-            if (!bitmap.isRecycled) {
-                bitmap.recycle()
+            bitmap?.let {
+                if (!it.isRecycled) it.recycle()
             }
         }
     }
@@ -121,27 +134,34 @@ object QrImageExporter {
     suspend fun createShareableQrUri(
         context: Context,
         vCardContent: String,
-        fullName: String
+        notes: String,
+        notesPosition: NotesPosition
     ): Result<Uri> = withContext(Dispatchers.IO) {
-        val bitmap = QrCodeGenerator.generateBitmap(
-            content = vCardContent,
-            sizePx = EXPORT_QR_SIZE_PX
-        )
+        var bitmap: Bitmap? = null
+        var outputFile: File? = null
         try {
+            bitmap = QrCardRenderer.renderCardBitmap(
+                context = context,
+                vCardContent = vCardContent,
+                notes = notes,
+                notesPosition = notesPosition,
+                targetWidthPx = EXPORT_CARD_WIDTH_PX,
+                qrSourceSizePx = EXPORT_QR_SOURCE_PX
+            )
             val cacheFolder = File(context.cacheDir, SHARED_QR_DIR)
             if (!cacheFolder.exists() && !cacheFolder.mkdirs()) {
                 throw IOException("تعذر إنشاء مجلد المشاركة المؤقت")
             }
-            // Keep cache tidy by removing older shared QR files
             cacheFolder.listFiles()?.forEach { it.delete() }
 
-            val fileName = buildExportFileName(fullName)
-            val outputFile = File(cacheFolder, fileName)
+            val fileName = buildExportFileName()
+            outputFile = File(cacheFolder, fileName)
             FileOutputStream(outputFile).use { stream ->
                 val written = bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
                 if (!written) {
                     throw IOException("فشل إنشاء صورة QR للمشاركة")
                 }
+                stream.flush()
             }
             val uri = FileProvider.getUriForFile(
                 context,
@@ -150,10 +170,13 @@ object QrImageExporter {
             )
             Result.success(uri)
         } catch (e: Exception) {
+            outputFile?.let { file ->
+                if (file.exists()) file.delete()
+            }
             Result.failure(e)
         } finally {
-            if (!bitmap.isRecycled) {
-                bitmap.recycle()
+            bitmap?.let {
+                if (!it.isRecycled) it.recycle()
             }
         }
     }

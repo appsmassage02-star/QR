@@ -22,9 +22,14 @@ import com.example.ui.screens.CardEditorScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.QrDisplayScreen
 import com.example.ui.screens.SettingsInfoScreen
+import com.example.ui.screens.VehicleHomeScreen
+import com.example.ui.screens.VehicleQrScreen
+import com.example.ui.screens.VehicleSetupScreen
 import com.example.utils.ShareHelper
 import com.example.viewmodel.PersonalQrViewModel
 import com.example.viewmodel.UiEvent
+import com.example.viewmodel.VehicleUiEvent
+import com.example.viewmodel.VehicleViewModel
 import kotlinx.coroutines.launch
 
 object Routes {
@@ -32,6 +37,9 @@ object Routes {
     const val EDITOR = "editor"
     const val QR_DISPLAY = "qr_display"
     const val SETTINGS = "settings"
+    const val VEHICLE_HOME = "vehicle_home"
+    const val VEHICLE_SETUP = "vehicle_setup"
+    const val VEHICLE_QR = "vehicle_qr"
 }
 
 @Composable
@@ -41,10 +49,16 @@ fun PersonalQrApp(
         factory = PersonalQrViewModel.Factory(
             LocalContext.current.applicationContext as Application
         )
+    ),
+    vehicleViewModel: VehicleViewModel = viewModel(
+        factory = VehicleViewModel.Factory(
+            LocalContext.current.applicationContext as Application
+        )
     )
 ) {
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val vehicleUiState by vehicleViewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -98,6 +112,33 @@ fun PersonalQrApp(
         }
     }
 
+    LaunchedEffect(vehicleViewModel) {
+        vehicleViewModel.events.collect { event ->
+            when (event) {
+                is VehicleUiEvent.ShowMessage -> {
+                    snackbarHostState.showSnackbar(event.message)
+                }
+                VehicleUiEvent.NavigateToVehicleSetup -> {
+                    if (navController.currentDestination?.route != Routes.VEHICLE_SETUP) {
+                        navController.navigate(Routes.VEHICLE_SETUP) {
+                            launchSingleTop = true
+                        }
+                    }
+                }
+                VehicleUiEvent.NavigateToVehicleQr -> {
+                    if (navController.currentDestination?.route != Routes.VEHICLE_QR) {
+                        navController.navigate(Routes.VEHICLE_QR) {
+                            launchSingleTop = true
+                        }
+                    }
+                }
+                VehicleUiEvent.NavigateBackToVehicleHomeAfterDelete -> {
+                    navController.popBackStack(Routes.VEHICLE_HOME, inclusive = false)
+                }
+            }
+        }
+    }
+
     NavHost(
         navController = navController,
         startDestination = Routes.HOME
@@ -115,6 +156,9 @@ fun PersonalQrApp(
                 onEditSavedCardClick = {
                     viewModel.loadSavedCardIntoDraft()
                     navController.navigate(Routes.EDITOR)
+                },
+                onVehicleAlertClick = {
+                    navController.navigate(Routes.VEHICLE_HOME)
                 },
                 onShareAppClick = {
                     try {
@@ -181,6 +225,59 @@ fun PersonalQrApp(
                             )
                         }
                     }
+                },
+                onBackClick = { navController.popBackStack() }
+            )
+        }
+
+        composable(Routes.VEHICLE_HOME) {
+            VehicleHomeScreen(
+                savedVehicle = vehicleUiState.savedVehicle,
+                snackbarHostState = snackbarHostState,
+                onSetupVehicleClick = {
+                    vehicleViewModel.startNewVehicleDraft()
+                    navController.navigate(Routes.VEHICLE_SETUP)
+                },
+                onEditVehicleClick = {
+                    vehicleViewModel.loadSavedVehicleIntoDraft()
+                    navController.navigate(Routes.VEHICLE_SETUP)
+                },
+                onPreviewVehicleQrClick = {
+                    navController.navigate(Routes.VEHICLE_QR)
+                },
+                onDeleteVehicleClick = vehicleViewModel::deleteSavedVehicleCard,
+                onBackClick = {
+                    navController.popBackStack(Routes.HOME, inclusive = false)
+                }
+            )
+        }
+
+        composable(Routes.VEHICLE_SETUP) {
+            VehicleSetupScreen(
+                draftVehicle = vehicleUiState.draftVehicle,
+                hasSavedVehicle = vehicleUiState.savedVehicle != null,
+                isBusy = vehicleUiState.isBusy,
+                snackbarHostState = snackbarHostState,
+                onDraftChange = vehicleViewModel::updateDraft,
+                onSaveLocalClick = { vehicleViewModel.saveVehicleCard(openPreviewAfterSave = false) },
+                onSaveAndPreviewClick = { vehicleViewModel.saveVehicleCard(openPreviewAfterSave = true) },
+                onDeleteVehicleClick = vehicleViewModel::deleteSavedVehicleCard,
+                onBackClick = { navController.popBackStack() }
+            )
+        }
+
+        composable(Routes.VEHICLE_QR) {
+            VehicleQrScreen(
+                vehicleCard = vehicleUiState.savedVehicle,
+                snackbarHostState = snackbarHostState,
+                onEditVehicleClick = {
+                    vehicleViewModel.loadSavedVehicleIntoDraft()
+                    if (!navController.popBackStack(Routes.VEHICLE_SETUP, inclusive = false)) {
+                        navController.navigate(Routes.VEHICLE_SETUP)
+                    }
+                },
+                onBackToVehicleHomeClick = {
+                    navController.popBackStack(Routes.VEHICLE_HOME, inclusive = false)
                 },
                 onBackClick = { navController.popBackStack() }
             )

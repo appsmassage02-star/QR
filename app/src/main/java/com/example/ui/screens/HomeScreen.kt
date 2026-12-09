@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Badge
+import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.QrCode2
@@ -62,6 +63,7 @@ fun HomeScreen(
     onCreateCardClick: () -> Unit,
     onViewSavedQrClick: () -> Unit,
     onEditSavedCardClick: () -> Unit,
+    onVehicleAlertClick: () -> Unit,
     onShareAppClick: () -> Unit,
     onSettingsClick: () -> Unit
 ) {
@@ -256,6 +258,72 @@ fun HomeScreen(
                         onClick = onCreateCardClick,
                         modifier = Modifier.testTag("create_card_button")
                     )
+                }
+
+                // Independent Phase 1 Feature Entry: Vehicle Alert (تنبيه السيارة)
+                Card(
+                    onClick = onVehicleAlertClick,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("vehicle_alert_entry_card"),
+                    shape = MaterialTheme.shapes.large,
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.52f)
+                    ),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f))
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Surface(
+                                modifier = Modifier.size(44.dp),
+                                shape = MaterialTheme.shapes.medium,
+                                color = MaterialTheme.colorScheme.secondary
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.DirectionsCar,
+                                        contentDescription = stringResource(R.string.vehicle_feature_title),
+                                        tint = MaterialTheme.colorScheme.onSecondary,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.vehicle_feature_title),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                                Text(
+                                    text = stringResource(R.string.vehicle_phase1_badge),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.secondary
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = stringResource(R.string.vehicle_feature_desc),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+
+                        SecondaryActionButton(
+                            text = stringResource(R.string.vehicle_open_feature),
+                            icon = Icons.Outlined.DirectionsCar,
+                            onClick = onVehicleAlertClick,
+                            modifier = Modifier.testTag("open_vehicle_alert_button")
+                        )
+                    }
                 }
 
                 // Share App button

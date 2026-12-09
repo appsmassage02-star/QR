@@ -89,4 +89,52 @@
     <string name="share_app_text">جرّب تطبيق «QR الشخصي» لإنشاء بطاقة تواصل شخصية في رمز QR يعمل بدون إنترنت وبخصوصية كاملة.</string>
     <string name="share_app_chooser">مشاركة تطبيق QR الشخصي</string>
     <string name="navigate_back">رجوع</string>
+
+    <!-- تنبيه السيارة - المرحلة الأولى -->
+    <string name="vehicle_feature_title">تنبيه السيارة</string>
+    <string name="vehicle_feature_desc">أنشئ رمز QR يسمح للآخرين بتنبيهك عند وجود مشكلة في سيارتك.</string>
+    <string name="vehicle_phase1_badge">تخزين محلي فقط</string>
+    <string name="vehicle_open_feature">فتح تنبيه السيارة</string>
+    <string name="vehicle_unavailable_banner_title">التنبيهات غير مفعّلة في هذه النسخة</string>
+    <string name="vehicle_unavailable_banner_body">لأن تسجيل الدخول والخدمة السحابية لم يُفعَّلا بعد، فإن إنشاء رمز QR النهائي وإرسال التنبيهات غير متاح حاليًا. يتم حفظ بيانات السيارة محليًا على جهازك فقط تمهيدًا للتفعيل لاحقًا.</string>
+    <string name="vehicle_home_empty_title">لا توجد بيانات سيارة محفوظة بعد</string>
+    <string name="vehicle_home_empty_body">يمكنك إعداد بيانات تعريفية اختيارية لسيارتك وحفظها محليًا على هذا الجهاز دون رقم لوحة أو بيانات شخصية.</string>
+    <string name="vehicle_home_setup_cta">إعداد بيانات السيارة</string>
+    <string name="vehicle_home_edit_cta">تعديل بيانات السيارة</string>
+    <string name="vehicle_home_preview_qr_cta">عرض شاشة QR التوضيحية</string>
+    <string name="vehicle_home_delete_cta">حذف بيانات السيارة</string>
+    <string name="vehicle_saved_badge">بطاقة سيارة محفوظة محليًا</string>
+    <string name="vehicle_default_name">سيارتي</string>
+    <string name="vehicle_local_id_label">المعرّف المحلي: %1$s</string>
+    <string name="vehicle_status_prepared_local">حالة الإعداد المحلي: جاهزة محليًا (غير مفعّلة على الخادم)</string>
+    <string name="vehicle_status_draft_local">حالة الإعداد المحلي: مسودة محلية فقط (غير مفعّلة على الخادم)</string>
+
+    <string name="vehicle_setup_title">إعداد بيانات السيارة</string>
+    <string name="vehicle_setup_section_title">بيانات السيارة (جميعها اختيارية)</string>
+    <string name="vehicle_setup_privacy_note">لا نطلب رقم اللوحة أو أي بيانات شخصية في هذه المرحلة، وتُحفظ هذه البيانات محليًا بشكل مستقل عن بطاقتك الشخصية.</string>
+    <string name="vehicle_car_name_label">اسم اختياري للسيارة</string>
+    <string name="vehicle_car_name_hint">مثال: سيارة العائلة أو السيارة اليومية</string>
+    <string name="vehicle_car_type_label">نوع السيارة (اختياري)</string>
+    <string name="vehicle_car_type_hint">مثال: سيدان، دفع رباعي، أو الموديل</string>
+    <string name="vehicle_car_color_label">لون السيارة (اختياري)</string>
+    <string name="vehicle_car_color_hint">مثال: أبيض، فضي، أو أسود</string>
+    <string name="vehicle_local_status_toggle_title">تفعيل الجاهزية المحلية على هذا الجهاز</string>
+    <string name="vehicle_local_status_toggle_subtitle">إعداد محلي فقط لإظهار حالة البطاقة على جهازك؛ لا يفعّل خادمًا ولا يرسل تنبيهات حقيقية.</string>
+    <string name="vehicle_setup_save_btn">حفظ البيانات محليًا</string>
+    <string name="vehicle_setup_preview_btn">حفظ ومعاينة شاشة QR التوضيحية</string>
+    <string name="vehicle_saved_toast">تم حفظ بيانات السيارة محليًا بنجاح</string>
+    <string name="vehicle_save_error">تعذر حفظ بيانات السيارة محليًا</string>
+    <string name="vehicle_deleted_toast">تم حذف بيانات السيارة المحفوظة</string>
+    <string name="vehicle_delete_error">تعذر حذف بيانات السيارة</string>
+    <string name="vehicle_delete_confirm_title">حذف بيانات السيارة</string>
+    <string name="vehicle_delete_confirm_message">سيتم حذف بيانات السيارة المحفوظة محليًا فقط دون التأثير على بطاقة QR الشخصية. هل تريد المتابعة؟</string>
+
+    <string name="vehicle_qr_title">معاينة QR تنبيه السيارة</string>
+    <string name="vehicle_qr_demo_badge">واجهة توضيحية — غير مفعّلة</string>
+    <string name="vehicle_qr_disabled_notice_title">إنشاء وإرسال التنبيهات غير متاح حاليًا</string>
+    <string name="vehicle_qr_disabled_notice_body">لا يتم توليد رمز QR نهائي في هذه النسخة، ولا تتوفر خدمة إرسال أو استقبال تنبيهات حقيقية بعد اكتمال ربط الحساب والخدمة السحابية.</string>
+    <string name="vehicle_qr_placeholder_title">مكان رمز QR المستقبلي لتنبيه السيارة</string>
+    <string name="vehicle_qr_placeholder_subtitle">سيظهر الرمز الفعلي هنا بعد ربط الحساب والخادم في المرحلة القادمة</string>
+    <string name="vehicle_qr_back_home_btn">العودة إلى تنبيه السيارة</string>
+    <string name="vehicle_field_not_specified">غير محدد</string>
 </resources>

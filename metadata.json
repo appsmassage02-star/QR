@@ -1,0 +1,6 @@
+{
+  "name": "QR الشخصي",
+  "description": "تطبيق أندرويد لإنشاء ومشاركة وطباعة بطاقة تعريف شخصية بصيغة vCard في رمز QR محليًا بدون إنترنت.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

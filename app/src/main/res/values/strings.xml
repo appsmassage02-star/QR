@@ -137,4 +137,33 @@
     <string name="vehicle_qr_placeholder_subtitle">سيظهر الرمز الفعلي هنا بعد ربط الحساب والخادم في المرحلة القادمة</string>
     <string name="vehicle_qr_back_home_btn">العودة إلى تنبيه السيارة</string>
     <string name="vehicle_field_not_specified">غير محدد</string>
+
+    <!-- ربط حساب المالك (Firebase Auth + Cloudflare Worker) -->
+    <string name="vehicle_owner_section_title">حساب مالك السيارة (Google Sign-In)</string>
+    <string name="vehicle_owner_sign_in_desc">سجّل الدخول بحساب Google لربط حسابك بخادم تنبيهات السيارة واستلام خيارات التنبيه الافتراضية من قاعدة البيانات.</string>
+    <string name="vehicle_owner_sign_in_btn">تسجيل الدخول بحساب Google</string>
+    <string name="vehicle_owner_sign_out_btn">تسجيل الخروج</string>
+    <string name="vehicle_owner_retry_btn">إعادة المحاولة</string>
+    <string name="vehicle_owner_refresh_btn">تحديث حالة الحساب</string>
+    <string name="vehicle_owner_not_configured_title">إعداد Firebase لتطبيق Android غير مكتمل</string>
+    <string name="vehicle_owner_not_configured_body">يتطلب تسجيل الدخول تسجيل تطبيق Android بالمعرّف (%1$s) وإضافة ملف google-services.json داخل مجلد app في المشروع ثم إعادة البناء.</string>
+    <string name="vehicle_owner_signed_in_as">مسجّل الدخول: %1$s</string>
+    <string name="vehicle_owner_registering">جارٍ التحقق من حساب المالك ومزامنة خيارات التنبيه مع الخادم...</string>
+    <string name="vehicle_owner_ready_title">حساب المالك جاهز ومتصل بالخادم</string>
+    <string name="vehicle_owner_ready_subtitle">تم التحقق من هويتك عبر Firebase وتجهيز سجل المالك وخيارات التنبيه في الخادم بنجاح. توليد رمز QR النهائي وإرسال التنبيهات سيتم تفعيلهما في المرحلة القادمة.</string>
+    <string name="vehicle_owner_options_title">خيارات التنبيه المستلمة من الخادم (%1$d)</string>
+    <string name="vehicle_owner_options_empty">لم يُرجع الخادم خيارات تنبيه حتى الآن.</string>
+    <string name="vehicle_owner_disabled_title">حساب المالك معطّل على الخادم</string>
+    <string name="vehicle_owner_disabled_body">هذا الحساب معطّل في قاعدة البيانات ولا يمكن إعادة تفعيله تلقائيًا من التطبيق.</string>
+    <string name="vehicle_owner_register_error_title">تعذر إتمام تسجيل المالك على الخادم</string>
+    <string name="vehicle_auth_cancelled">تم إلغاء تسجيل الدخول بحساب Google.</string>
+    <string name="vehicle_auth_no_credential">لا يوجد حساب Google مهيّأ على الجهاز أو لم يكتمل تسجيل التطبيق في Firebase Console.</string>
+    <string name="vehicle_auth_missing_config">تعذر بدء تسجيل الدخول: ملف google-services.json الخاص بتطبيق Android غير موجود بعد.</string>
+    <string name="vehicle_auth_token_missing">تعذر الحصول على رمز التحقق (Firebase ID Token). يرجى إعادة تسجيل الدخول.</string>
+    <string name="vehicle_worker_error_400">رفض الخادم الطلب لعدم صحة البيانات أو الترويسة (400).</string>
+    <string name="vehicle_worker_error_401">انتهت صلاحية جلسة التحقق أو أن رمز Firebase غير صالح (401). يرجى إعادة المحاولة.</string>
+    <string name="vehicle_worker_error_403">الحساب معطّل أو غير مصرح له بإتمام التسجيل (403).</string>
+    <string name="vehicle_worker_error_500">حدث خطأ مؤقت في خادم تنبيهات السيارة (%1$d). يمكنك المحاولة مجددًا.</string>
+    <string name="vehicle_worker_error_network">تعذر الاتصال بخادم تنبيهات السيارة. تحقق من اتصال الإنترنت وحاول مرة أخرى.</string>
+    <string name="vehicle_worker_error_unconfirmed">استلم التطبيق استجابة غير مؤكدة من الخادم ولم يتم اعتماد التسجيل.</string>
 </resources>

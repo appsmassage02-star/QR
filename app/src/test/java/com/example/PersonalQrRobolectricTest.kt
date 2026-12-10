@@ -478,7 +478,6 @@ class PersonalQrRobolectricTest {
         val requested = packageInfo.requestedPermissions?.toSet() ?: emptySet()
 
         val forbiddenPermissions = setOf(
-            android.Manifest.permission.INTERNET,
             android.Manifest.permission.CAMERA,
             android.Manifest.permission.ACCESS_FINE_LOCATION,
             android.Manifest.permission.ACCESS_COARSE_LOCATION,
@@ -486,13 +485,18 @@ class PersonalQrRobolectricTest {
             android.Manifest.permission.WRITE_CONTACTS,
             android.Manifest.permission.CALL_PHONE,
             android.Manifest.permission.READ_EXTERNAL_STORAGE,
-            android.Manifest.permission.WRITE_EXTERNAL_STORAGE
+            android.Manifest.permission.WRITE_EXTERNAL_STORAGE,
+            android.Manifest.permission.POST_NOTIFICATIONS
         )
 
         val foundForbidden = requested.intersect(forbiddenPermissions)
         assertTrue(
             "Found forbidden permissions in merged manifest: $foundForbidden",
             foundForbidden.isEmpty()
+        )
+        assertTrue(
+            "INTERNET permission is required for Firebase Auth & Cloudflare Worker",
+            requested.contains(android.Manifest.permission.INTERNET)
         )
     }
 

@@ -19,17 +19,26 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Login
+import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.QrCode2
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -40,6 +49,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,17 +60,29 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.R
+import com.example.auth.VehicleAuthenticatedUser
 import com.example.model.VehicleCard
 import com.example.ui.components.PersonalQrTopBar
 import com.example.ui.components.PrimaryActionButton
 import com.example.ui.components.SecondaryActionButton
 import com.example.ui.components.SectionCard
+import com.example.viewmodel.OwnerRegistrationUiState
 
 @Composable
 fun VehicleHomeScreen(
     savedVehicle: VehicleCard?,
+    isFirebaseConfigured: Boolean,
+    authUser: VehicleAuthenticatedUser?,
+    isAuthBusy: Boolean,
+    authErrorMessage: String?,
+    ownerRegistrationState: OwnerRegistrationUiState,
     snackbarHostState: SnackbarHostState,
+    onRestoreSession: () -> Unit,
+    onGoogleSignInClick: () -> Unit,
+    onRetryOwnerSyncClick: () -> Unit,
+    onSignOutClick: () -> Unit,
     onSetupVehicleClick: () -> Unit,
     onEditVehicleClick: () -> Unit,
     onPreviewVehicleQrClick: () -> Unit,
@@ -68,6 +90,10 @@ fun VehicleHomeScreen(
     onBackClick: () -> Unit
 ) {
     var showDeleteDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        onRestoreSession()
+    }
 
     if (showDeleteDialog) {
         VehicleDeleteConfirmationDialog(
@@ -104,46 +130,348 @@ fun VehicleHomeScreen(
                     .padding(horizontal = 20.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // Phase 1 transparent notice banner
+                // Phase 2 Owner Account & Worker Registration Card
+                SectionCard(
+                    title = stringResource(R.string.vehicle_owner_section_title),
+                    icon = Icons.Outlined.AccountCircle,
+                    modifier = Modifier.testTag("owner_account_card")
+                ) {
+                    if (!isFirebaseConfigured) {
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("firebase_unconfigured_banner"),
+                            shape = MaterialTheme.shapes.medium,
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.78f)
+                            ),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f))
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.WarningAmber,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.tertiary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = stringResource(R.string.vehicle_owner_not_configured_title),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                                    )
+                                    Text(
+                                        text = stringResource(
+                                            R.string.vehicle_owner_not_configured_body,
+                                            BuildConfig.APPLICATION_ID
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (authUser == null) {
+                        Text(
+                            text = stringResource(R.string.vehicle_owner_sign_in_desc),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        if (!authErrorMessage.isNullOrBlank()) {
+                            Text(
+                                text = authErrorMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.testTag("owner_auth_error_text")
+                            )
+                        }
+
+                        PrimaryActionButton(
+                            text = stringResource(R.string.vehicle_owner_sign_in_btn),
+                            icon = Icons.AutoMirrored.Outlined.Login,
+                            enabled = !isAuthBusy,
+                            onClick = onGoogleSignInClick,
+                            modifier = Modifier.testTag("google_sign_in_button")
+                        )
+                    } else {
+                        val userLabel = authUser.email?.takeIf { it.isNotBlank() }
+                            ?: authUser.displayName?.takeIf { it.isNotBlank() }
+                            ?: authUser.uid.take(10)
+                        Text(
+                            text = stringResource(R.string.vehicle_owner_signed_in_as, userLabel),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.testTag("signed_in_owner_label")
+                        )
+
+                        when (ownerRegistrationState) {
+                            OwnerRegistrationUiState.Idle,
+                            OwnerRegistrationUiState.Registering -> {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 8.dp)
+                                        .testTag("owner_registering_indicator"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(22.dp),
+                                        strokeWidth = 2.5.dp
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.vehicle_owner_registering),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+
+                            is OwnerRegistrationUiState.Ready -> {
+                                Card(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("owner_ready_banner"),
+                                    shape = MaterialTheme.shapes.medium,
+                                    colors = CardDefaults.cardColors(
+                                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                                    ),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                                    )
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.CheckCircle,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary
+                                            )
+                                            Text(
+                                                text = stringResource(R.string.vehicle_owner_ready_title),
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                                            )
+                                        }
+                                        Text(
+                                            text = stringResource(R.string.vehicle_owner_ready_subtitle),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+
+                                        HorizontalDivider(
+                                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
+                                        )
+
+                                        Text(
+                                            text = stringResource(
+                                                R.string.vehicle_owner_options_title,
+                                                ownerRegistrationState.alertOptions.size
+                                            ),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+
+                                        if (ownerRegistrationState.alertOptions.isEmpty()) {
+                                            Text(
+                                                text = stringResource(R.string.vehicle_owner_options_empty),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                                            )
+                                        } else {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .testTag("alert_options_list"),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                ownerRegistrationState.alertOptions.forEachIndexed { index, option ->
+                                                    Text(
+                                                        text = "${index + 1}. ${option.title}",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                SecondaryActionButton(
+                                    text = stringResource(R.string.vehicle_owner_refresh_btn),
+                                    icon = Icons.Outlined.Refresh,
+                                    enabled = !isAuthBusy,
+                                    onClick = onRetryOwnerSyncClick,
+                                    modifier = Modifier.testTag("retry_owner_register_button")
+                                )
+                            }
+
+                            is OwnerRegistrationUiState.Disabled -> {
+                                Card(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("owner_disabled_banner"),
+                                    shape = MaterialTheme.shapes.medium,
+                                    colors = CardDefaults.cardColors(
+                                        containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f)
+                                    )
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.vehicle_owner_disabled_title),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onErrorContainer
+                                        )
+                                        Text(
+                                            text = ownerRegistrationState.message.ifBlank {
+                                                stringResource(R.string.vehicle_owner_disabled_body)
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onErrorContainer
+                                        )
+                                    }
+                                }
+                            }
+
+                            is OwnerRegistrationUiState.Error -> {
+                                Card(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("owner_register_error_banner"),
+                                    shape = MaterialTheme.shapes.medium,
+                                    colors = CardDefaults.cardColors(
+                                        containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f)
+                                    )
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(14.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.Top
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.ErrorOutline,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.error
+                                        )
+                                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Text(
+                                                text = stringResource(R.string.vehicle_owner_register_error_title),
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onErrorContainer
+                                            )
+                                            Text(
+                                                text = ownerRegistrationState.message,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onErrorContainer
+                                            )
+                                        }
+                                    }
+                                }
+
+                                PrimaryActionButton(
+                                    text = stringResource(R.string.vehicle_owner_retry_btn),
+                                    icon = Icons.Outlined.Refresh,
+                                    enabled = !isAuthBusy,
+                                    onClick = onRetryOwnerSyncClick,
+                                    modifier = Modifier.testTag("retry_owner_register_button")
+                                )
+                            }
+                        }
+
+                        OutlinedButton(
+                            onClick = onSignOutClick,
+                            enabled = !isAuthBusy,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("vehicle_sign_out_button"),
+                            shape = MaterialTheme.shapes.medium
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.Logout,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = stringResource(R.string.vehicle_owner_sign_out_btn),
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+                    }
+                }
+
+                // Clear notice that final QR & live alert sending belong to next phase
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("vehicle_phase1_notice_banner"),
                     shape = MaterialTheme.shapes.large,
                     colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.72f)
+                        containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.6f)
                     ),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.4f))
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.35f))
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            .padding(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.Top
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Info,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.tertiary,
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.size(22.dp)
                         )
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
                                 text = stringResource(R.string.vehicle_unavailable_banner_title),
-                                style = MaterialTheme.typography.titleMedium,
+                                style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onTertiaryContainer
                             )
                             Text(
                                 text = stringResource(R.string.vehicle_unavailable_banner_body),
-                                style = MaterialTheme.typography.bodyMedium,
+                                style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onTertiaryContainer
                             )
                         }
                     }
                 }
 
+                // Local Vehicle Card section (completely isolated from PersonalCard)
                 if (savedVehicle == null) {
                     SectionCard(
                         title = stringResource(R.string.vehicle_home_empty_title),

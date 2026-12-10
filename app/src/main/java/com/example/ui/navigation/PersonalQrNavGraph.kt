@@ -1,7 +1,10 @@
 package com.example.ui.navigation
 
+import android.app.Activity
 import android.app.Application
 import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.SnackbarHostState
@@ -231,9 +234,19 @@ fun PersonalQrApp(
         }
 
         composable(Routes.VEHICLE_HOME) {
+            val activity = remember(context) { context.findActivity() }
             VehicleHomeScreen(
                 savedVehicle = vehicleUiState.savedVehicle,
+                isFirebaseConfigured = vehicleUiState.isFirebaseConfigured,
+                authUser = vehicleUiState.authUser,
+                isAuthBusy = vehicleUiState.isAuthBusy,
+                authErrorMessage = vehicleUiState.authErrorMessage,
+                ownerRegistrationState = vehicleUiState.ownerRegistrationState,
                 snackbarHostState = snackbarHostState,
+                onRestoreSession = vehicleViewModel::restoreOwnerSession,
+                onGoogleSignInClick = { vehicleViewModel.signInWithGoogle(activity) },
+                onRetryOwnerSyncClick = vehicleViewModel::retryOwnerRegistration,
+                onSignOutClick = vehicleViewModel::signOutOwner,
                 onSetupVehicleClick = {
                     vehicleViewModel.startNewVehicleDraft()
                     navController.navigate(Routes.VEHICLE_SETUP)
@@ -283,4 +296,10 @@ fun PersonalQrApp(
             )
         }
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

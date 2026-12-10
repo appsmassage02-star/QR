@@ -178,7 +178,8 @@ class VehicleAlertRobolectricTest {
             // Open Vehicle Home
             composeTestRule.onNodeWithTag("open_vehicle_alert_button").performScrollTo().performClick()
             composeTestRule.waitForIdle()
-            composeTestRule.onNodeWithTag("vehicle_phase1_notice_banner").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("owner_account_card").performScrollTo().assertIsDisplayed()
+            composeTestRule.onNodeWithTag("vehicle_phase1_notice_banner").performScrollTo().assertIsDisplayed()
             composeTestRule.onNodeWithTag("vehicle_setup_cta_button").performScrollTo().performClick()
             composeTestRule.waitForIdle()
 

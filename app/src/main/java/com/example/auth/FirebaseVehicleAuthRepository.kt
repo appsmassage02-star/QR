@@ -4,21 +4,30 @@ import android.app.Activity
 import android.content.Context
 import android.util.Log
 import androidx.credentials.ClearCredentialStateRequest
+import androidx.credentials.Credential
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialCustomException
 import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.GetCredentialInterruptedException
+import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
+import androidx.credentials.exceptions.GetCredentialUnsupportedException
 import androidx.credentials.exceptions.NoCredentialException
 import com.example.R
+import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.tasks.Task
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_SIWG_CREDENTIAL
+import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.FirebaseOptions
+import com.google.firebase.auth.AuthCredential
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.FirebaseUser
@@ -33,6 +42,151 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+
+internal object GoogleSignInErrorClassifier {
+
+    private val STATUS_CODE_REGEX = Regex("^\\s*(\\d{1,6})\\s*:")
+
+    private val USER_CANCEL_PHRASES = listOf(
+        "activity is cancelled by the user",
+        "activity is canceled by the user",
+        "cancelled by user",
+        "canceled by user",
+        "user cancelled",
+        "user canceled"
+    )
+
+    private val FAILURE_INDICATORS = listOf(
+        "reauth",
+        "matching credential",
+        "developer",
+        "blocked",
+        "network",
+        "internal",
+        "failed",
+        "mismatch",
+        "sha",
+        "timeout",
+        "invalid"
+    )
+
+    fun extractNumericStatusCode(rawMessage: CharSequence?): String? {
+        val text = rawMessage?.toString()?.trim().orEmpty()
+        if (text.isEmpty()) return null
+        return STATUS_CODE_REGEX.find(text)?.groupValues?.getOrNull(1)
+    }
+
+    fun isGenuineUserCancellation(exception: GetCredentialCancellationException): Boolean {
+        val reason = exception.errorMessage?.toString()?.trim().orEmpty()
+        if (reason.isEmpty()) return true
+
+        val statusCode = extractNumericStatusCode(reason)
+        if (statusCode != null) {
+            return false
+        }
+
+        val lower = reason.lowercase()
+        if (FAILURE_INDICATORS.any { lower.contains(it) }) {
+            return false
+        }
+
+        return USER_CANCEL_PHRASES.any { lower.contains(it) } ||
+            lower == "cancelled" ||
+            lower == "canceled"
+    }
+
+    fun classifyCredentialException(
+        context: Context,
+        exception: GetCredentialException
+    ): VehicleAuthResult {
+        val statusCode = extractNumericStatusCode(exception.errorMessage)
+        val diagnosticCode = statusCode ?: exception.type
+
+        return when (exception) {
+            is GetCredentialCancellationException -> {
+                if (isGenuineUserCancellation(exception)) {
+                    VehicleAuthResult.Cancelled
+                } else {
+                    VehicleAuthResult.Error(
+                        message = context.getString(R.string.vehicle_auth_google_failed),
+                        stage = GoogleSignInStage.CREDENTIAL_MANAGER,
+                        errorCode = diagnosticCode
+                    )
+                }
+            }
+            is NoCredentialException -> {
+                VehicleAuthResult.Error(
+                    message = context.getString(R.string.vehicle_auth_no_credential),
+                    stage = GoogleSignInStage.CREDENTIAL_MANAGER,
+                    errorCode = diagnosticCode
+                )
+            }
+            is GetCredentialInterruptedException -> {
+                VehicleAuthResult.Error(
+                    message = context.getString(R.string.vehicle_auth_interrupted),
+                    stage = GoogleSignInStage.CREDENTIAL_MANAGER,
+                    errorCode = diagnosticCode
+                )
+            }
+            is GetCredentialProviderConfigurationException -> {
+                VehicleAuthResult.Error(
+                    message = context.getString(R.string.vehicle_auth_provider_config),
+                    stage = GoogleSignInStage.CREDENTIAL_MANAGER,
+                    errorCode = diagnosticCode
+                )
+            }
+            is GetCredentialUnsupportedException -> {
+                VehicleAuthResult.Error(
+                    message = context.getString(R.string.vehicle_auth_unsupported),
+                    stage = GoogleSignInStage.CREDENTIAL_MANAGER,
+                    errorCode = diagnosticCode
+                )
+            }
+            is GetCredentialCustomException -> {
+                VehicleAuthResult.Error(
+                    message = context.getString(R.string.vehicle_auth_google_failed),
+                    stage = GoogleSignInStage.CREDENTIAL_MANAGER,
+                    errorCode = diagnosticCode
+                )
+            }
+            else -> {
+                VehicleAuthResult.Error(
+                    message = context.getString(R.string.vehicle_auth_google_failed),
+                    stage = GoogleSignInStage.CREDENTIAL_MANAGER,
+                    errorCode = diagnosticCode
+                )
+            }
+        }
+    }
+
+    fun classifyFirebaseException(
+        context: Context,
+        throwable: Throwable
+    ): VehicleAuthResult.Error {
+        return when (throwable) {
+            is FirebaseNetworkException -> VehicleAuthResult.Error(
+                message = context.getString(R.string.vehicle_worker_error_network),
+                stage = GoogleSignInStage.FIREBASE_SIGN_IN,
+                errorCode = "NETWORK"
+            )
+            is FirebaseAuthException -> VehicleAuthResult.Error(
+                message = context.getString(R.string.vehicle_auth_firebase_failed),
+                stage = GoogleSignInStage.FIREBASE_SIGN_IN,
+                errorCode = throwable.errorCode
+            )
+            is ApiException -> VehicleAuthResult.Error(
+                message = context.getString(R.string.vehicle_auth_firebase_failed),
+                stage = GoogleSignInStage.FIREBASE_SIGN_IN,
+                errorCode = throwable.statusCode.toString()
+            )
+            else -> VehicleAuthResult.Error(
+                message = context.getString(R.string.vehicle_auth_firebase_failed),
+                stage = GoogleSignInStage.FIREBASE_SIGN_IN,
+                errorCode = throwable.javaClass.simpleName
+            )
+        }
+    }
+}
 
 /**
  * Manages Firebase Authentication + Jetpack Credential Manager Google Sign-In
@@ -85,6 +239,7 @@ class FirebaseVehicleAuthRepository(
         }
     }
 
+    @Suppress("DiscouragedApi")
     private fun resolveWebClientId(): String? {
         val resId = appContext.resources.getIdentifier(
             "default_web_client_id",
@@ -108,59 +263,153 @@ class FirebaseVehicleAuthRepository(
     }
 
     override suspend fun signInWithGoogle(activity: Activity): VehicleAuthResult {
+        // Stage 1: Configuration verification
         val firebaseApp = ensureFirebaseInitialized()
         val webClientId = resolveWebClientId()
         if (firebaseApp == null || webClientId == null) {
+            Log.w(TAG, "Auth failure stage=${GoogleSignInStage.CONFIGURATION_CHECK} reason=missing_firebase_config")
             return VehicleAuthResult.NotConfigured
         }
         attachAuthListenerIfConfigured()
 
-        return try {
+        // Stage 2: Credential Manager Google account picker & credential retrieval
+        val credential: Credential = try {
             val googleOption = GetSignInWithGoogleOption.Builder(serverClientId = webClientId).build()
             val request = GetCredentialRequest.Builder()
                 .addCredentialOption(googleOption)
                 .build()
 
-            val credentialResponse = credentialManager.getCredential(
+            credentialManager.getCredential(
                 context = activity,
                 request = request
-            )
-            val credential = credentialResponse.credential
-            if (credential is CustomCredential && credential.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                val googleCred = GoogleIdTokenCredential.createFrom(credential.data)
-                val firebaseCredential = GoogleAuthProvider.getCredential(googleCred.idToken, null)
-                val authResult = FirebaseAuth.getInstance(firebaseApp)
-                    .signInWithCredential(firebaseCredential)
-                    .awaitResult()
-                val signedInUser = authResult.user?.toAuthenticatedUser()
-                    ?: return VehicleAuthResult.Error(
-                        appContext.getString(R.string.vehicle_auth_token_missing)
-                    )
-                _currentUser.value = signedInUser
-                VehicleAuthResult.Success(signedInUser)
-            } else {
-                VehicleAuthResult.Error(appContext.getString(R.string.vehicle_auth_no_credential))
-            }
+            ).credential
         } catch (e: CancellationException) {
             throw e
-        } catch (e: GetCredentialCancellationException) {
-            Log.w(TAG, "Google Sign-In flow cancelled: ${e.javaClass.simpleName}")
-            VehicleAuthResult.Cancelled
-        } catch (_: NoCredentialException) {
-            Log.w(TAG, "No Google credential available on device or missing SHA registration")
-            VehicleAuthResult.Error(appContext.getString(R.string.vehicle_auth_no_credential))
         } catch (e: GetCredentialException) {
-            Log.e(TAG, "Credential Manager error: ${e.type}")
-            VehicleAuthResult.Error(appContext.getString(R.string.vehicle_auth_no_credential))
-        } catch (_: FirebaseNetworkException) {
-            VehicleAuthResult.Error(appContext.getString(R.string.vehicle_worker_error_network))
-        } catch (e: FirebaseAuthException) {
-            Log.e(TAG, "Firebase Auth failure: ${e.errorCode}")
-            VehicleAuthResult.Error(e.localizedMessage ?: appContext.getString(R.string.vehicle_auth_no_credential))
+            val classified = GoogleSignInErrorClassifier.classifyCredentialException(appContext, e)
+            val statusCode = GoogleSignInErrorClassifier.extractNumericStatusCode(e.errorMessage)
+            when (classified) {
+                VehicleAuthResult.Cancelled -> Log.i(
+                    TAG,
+                    "Google Sign-In cancelled by user at stage=${GoogleSignInStage.CREDENTIAL_MANAGER} " +
+                        "exception=${e.javaClass.simpleName}"
+                )
+                is VehicleAuthResult.Error -> Log.e(
+                    TAG,
+                    "Auth failure stage=${classified.stage} exception=${e.javaClass.simpleName} " +
+                        "credentialType=${e.type} statusCode=${statusCode ?: "none"}"
+                )
+                else -> Unit
+            }
+            return classified
         } catch (e: Exception) {
-            Log.e(TAG, "Unexpected sign-in error: ${e.javaClass.simpleName}")
-            VehicleAuthResult.Error(e.localizedMessage ?: appContext.getString(R.string.vehicle_auth_no_credential))
+            val statusCode = (e as? ApiException)?.statusCode?.toString()
+            Log.e(
+                TAG,
+                "Auth failure stage=${GoogleSignInStage.CREDENTIAL_MANAGER} " +
+                    "exception=${e.javaClass.simpleName} statusCode=${statusCode ?: "none"}"
+            )
+            return VehicleAuthResult.Error(
+                message = appContext.getString(R.string.vehicle_auth_google_failed),
+                stage = GoogleSignInStage.CREDENTIAL_MANAGER,
+                errorCode = statusCode ?: e.javaClass.simpleName
+            )
         }
+
+        // Stage 3: Extract Google ID Token from Credential Manager response
+        val googleIdToken: String = try {
+            val googleCred = when {
+                credential is GoogleIdTokenCredential -> credential
+                credential is CustomCredential &&
+                    (credential.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL ||
+                        credential.type == TYPE_GOOGLE_ID_TOKEN_SIWG_CREDENTIAL) -> {
+                    GoogleIdTokenCredential.createFrom(credential.data)
+                }
+                else -> {
+                    Log.e(
+                        TAG,
+                        "Auth failure stage=${GoogleSignInStage.GOOGLE_ID_TOKEN} " +
+                            "unexpectedCredentialType=${credential.type}"
+                    )
+                    return VehicleAuthResult.Error(
+                        message = appContext.getString(R.string.vehicle_auth_google_token_error),
+                        stage = GoogleSignInStage.GOOGLE_ID_TOKEN,
+                        errorCode = credential.type
+                    )
+                }
+            }
+            val token = googleCred.idToken.trim()
+            if (token.isEmpty()) {
+                Log.e(TAG, "Auth failure stage=${GoogleSignInStage.GOOGLE_ID_TOKEN} reason=empty_google_id_token")
+                return VehicleAuthResult.Error(
+                    message = appContext.getString(R.string.vehicle_auth_google_token_error),
+                    stage = GoogleSignInStage.GOOGLE_ID_TOKEN,
+                    errorCode = "EMPTY_GOOGLE_ID_TOKEN"
+                )
+            }
+            token
+        } catch (e: GoogleIdTokenParsingException) {
+            Log.e(
+                TAG,
+                "Auth failure stage=${GoogleSignInStage.GOOGLE_ID_TOKEN} " +
+                    "exception=${e.javaClass.simpleName} credentialType=${credential.type}"
+            )
+            return VehicleAuthResult.Error(
+                message = appContext.getString(R.string.vehicle_auth_google_token_error),
+                stage = GoogleSignInStage.GOOGLE_ID_TOKEN,
+                errorCode = e.javaClass.simpleName
+            )
+        }
+
+        // Stage 4: Create Firebase Google AuthCredential
+        val firebaseCredential: AuthCredential = try {
+            GoogleAuthProvider.getCredential(googleIdToken, null)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(
+                TAG,
+                "Auth failure stage=${GoogleSignInStage.FIREBASE_CREDENTIAL} " +
+                    "exception=${e.javaClass.simpleName}"
+            )
+            return VehicleAuthResult.Error(
+                message = appContext.getString(R.string.vehicle_auth_firebase_failed),
+                stage = GoogleSignInStage.FIREBASE_CREDENTIAL,
+                errorCode = e.javaClass.simpleName
+            )
+        }
+
+        // Stage 5: FirebaseAuth.signInWithCredential
+        val firebaseUser: FirebaseUser? = try {
+            FirebaseAuth.getInstance(firebaseApp)
+                .signInWithCredential(firebaseCredential)
+                .awaitResult()
+                .user
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val classified = GoogleSignInErrorClassifier.classifyFirebaseException(appContext, e)
+            Log.e(
+                TAG,
+                "Auth failure stage=${classified.stage} exception=${e.javaClass.simpleName} " +
+                    "errorCode=${classified.errorCode ?: "none"}"
+            )
+            return classified
+        }
+
+        // Stage 6: Obtain authenticated FirebaseUser
+        val signedInUser = firebaseUser?.toAuthenticatedUser()
+        if (signedInUser == null) {
+            Log.e(TAG, "Auth failure stage=${GoogleSignInStage.FIREBASE_USER} reason=null_firebase_user")
+            return VehicleAuthResult.Error(
+                message = appContext.getString(R.string.vehicle_auth_token_missing),
+                stage = GoogleSignInStage.FIREBASE_USER,
+                errorCode = "NULL_FIREBASE_USER"
+            )
+        }
+
+        _currentUser.value = signedInUser
+        return VehicleAuthResult.Success(signedInUser)
     }
 
     override suspend fun getIdToken(forceRefresh: Boolean): VehicleIdTokenResult {

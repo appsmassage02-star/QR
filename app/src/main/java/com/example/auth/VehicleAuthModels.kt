@@ -9,11 +9,24 @@ data class VehicleAuthenticatedUser(
     val displayName: String? = null
 )
 
+enum class GoogleSignInStage {
+    CONFIGURATION_CHECK,
+    CREDENTIAL_MANAGER,
+    GOOGLE_ID_TOKEN,
+    FIREBASE_CREDENTIAL,
+    FIREBASE_SIGN_IN,
+    FIREBASE_USER
+}
+
 sealed class VehicleAuthResult {
     data class Success(val user: VehicleAuthenticatedUser) : VehicleAuthResult()
     data object Cancelled : VehicleAuthResult()
     data object NotConfigured : VehicleAuthResult()
-    data class Error(val message: String) : VehicleAuthResult()
+    data class Error(
+        val message: String,
+        val stage: GoogleSignInStage? = null,
+        val errorCode: String? = null
+    ) : VehicleAuthResult()
 }
 
 sealed class VehicleIdTokenResult {

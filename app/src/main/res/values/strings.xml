@@ -157,7 +157,13 @@
     <string name="vehicle_owner_disabled_body">هذا الحساب معطّل في قاعدة البيانات ولا يمكن إعادة تفعيله تلقائيًا من التطبيق.</string>
     <string name="vehicle_owner_register_error_title">تعذر إتمام تسجيل المالك على الخادم</string>
     <string name="vehicle_auth_cancelled">تم إلغاء تسجيل الدخول بحساب Google.</string>
-    <string name="vehicle_auth_no_credential">لا يوجد حساب Google مهيّأ على الجهاز أو لم يكتمل تسجيل التطبيق في Firebase Console.</string>
+    <string name="vehicle_auth_no_credential">لا يوجد حساب Google متاح على الجهاز أو لم تكتمل تهيئة بصمة الشهادة في Firebase Console.</string>
+    <string name="vehicle_auth_interrupted">انقطعت عملية التحقق من حساب Google. يرجى المحاولة مرة أخرى.</string>
+    <string name="vehicle_auth_provider_config">موفّر تسجيل الدخول غير مهيّأ بشكل صحيح على هذا الجهاز أو في خدمات Google Play.</string>
+    <string name="vehicle_auth_unsupported">خدمة تسجيل الدخول عبر Credential Manager غير مدعومة على هذا الجهاز.</string>
+    <string name="vehicle_auth_google_failed">تعذر إكمال التحقق من حساب Google. تأكد من تطابق توقيع التطبيق وإعدادات Firebase ثم أعد المحاولة.</string>
+    <string name="vehicle_auth_google_token_error">تعذر استلام رمز تحقق صالح من حساب Google.</string>
+    <string name="vehicle_auth_firebase_failed">فشلت المصادقة عبر Firebase Authentication بعد اختيار الحساب. يرجى المحاولة مرة أخرى.</string>
     <string name="vehicle_auth_missing_config">تعذر بدء تسجيل الدخول: ملف google-services.json الخاص بتطبيق Android غير موجود بعد.</string>
     <string name="vehicle_auth_token_missing">تعذر الحصول على رمز التحقق (Firebase ID Token). يرجى إعادة تسجيل الدخول.</string>
     <string name="vehicle_worker_error_400">رفض الخادم الطلب لعدم صحة البيانات أو الترويسة (400).</string>

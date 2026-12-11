@@ -11,12 +11,23 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.test.core.app.ApplicationProvider
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialCustomException
+import androidx.credentials.exceptions.GetCredentialInterruptedException
+import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
+import androidx.credentials.exceptions.GetCredentialUnsupportedException
+import androidx.credentials.exceptions.NoCredentialException
 import com.example.auth.FirebaseVehicleAuthRepository
+import com.example.auth.GoogleSignInErrorClassifier
+import com.example.auth.GoogleSignInStage
 import com.example.auth.VehicleAuthRepository
 import com.example.auth.VehicleAuthResult
 import com.example.auth.VehicleAuthenticatedUser
 import com.example.auth.VehicleIdTokenResult
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.Status
 import com.google.firebase.FirebaseOptions
+import com.google.firebase.auth.FirebaseAuthException
 import com.example.data.CardPreferencesDataSource
 import com.example.data.VehiclePreferencesDataSource
 import com.example.model.OwnerAccountStatus
@@ -534,5 +545,93 @@ class VehicleOwnerAuthAndWorkerTest {
                 scope.cancel()
             }
         }
+    }
+
+    @Test
+    fun `error classifier distinguishes genuine user cancellation from Credential Manager and Firebase Auth failures`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+
+        // 1. Genuine user cancellation (blank or Play Services standard user-cancel message)
+        assertEquals(
+            VehicleAuthResult.Cancelled,
+            GoogleSignInErrorClassifier.classifyCredentialException(
+                app,
+                GetCredentialCancellationException("activity is cancelled by the user.")
+            )
+        )
+        assertEquals(
+            VehicleAuthResult.Cancelled,
+            GoogleSignInErrorClassifier.classifyCredentialException(
+                app,
+                GetCredentialCancellationException()
+            )
+        )
+
+        // 2. Non-user cancellation inside GetCredentialCancellationException (e.g. Play Services status 16 / reauth error)
+        val hiddenStatus16 = GoogleSignInErrorClassifier.classifyCredentialException(
+            app,
+            GetCredentialCancellationException("16: Account reauth failed.")
+        )
+        assertTrue(hiddenStatus16 is VehicleAuthResult.Error)
+        hiddenStatus16 as VehicleAuthResult.Error
+        assertEquals(GoogleSignInStage.CREDENTIAL_MANAGER, hiddenStatus16.stage)
+        assertEquals("16", hiddenStatus16.errorCode)
+        assertFalse(hiddenStatus16.message.contains("تم إلغاء"))
+        assertFalse(hiddenStatus16.message.contains("reauth", ignoreCase = true))
+
+        // 3. Other Credential Manager exceptions map to CREDENTIAL_MANAGER with distinct user-safe Arabic messages
+        val noCred = GoogleSignInErrorClassifier.classifyCredentialException(
+            app,
+            NoCredentialException("16: Cannot find a matching credential.")
+        ) as VehicleAuthResult.Error
+        assertEquals(GoogleSignInStage.CREDENTIAL_MANAGER, noCred.stage)
+        assertEquals("16", noCred.errorCode)
+        assertEquals(app.getString(R.string.vehicle_auth_no_credential), noCred.message)
+
+        val interrupted = GoogleSignInErrorClassifier.classifyCredentialException(
+            app,
+            GetCredentialInterruptedException("interrupted")
+        ) as VehicleAuthResult.Error
+        assertEquals(GoogleSignInStage.CREDENTIAL_MANAGER, interrupted.stage)
+        assertEquals(app.getString(R.string.vehicle_auth_interrupted), interrupted.message)
+
+        val providerCfg = GoogleSignInErrorClassifier.classifyCredentialException(
+            app,
+            GetCredentialProviderConfigurationException("missing provider")
+        ) as VehicleAuthResult.Error
+        assertEquals(GoogleSignInStage.CREDENTIAL_MANAGER, providerCfg.stage)
+        assertEquals(app.getString(R.string.vehicle_auth_provider_config), providerCfg.message)
+
+        val unsupported = GoogleSignInErrorClassifier.classifyCredentialException(
+            app,
+            GetCredentialUnsupportedException("unsupported")
+        ) as VehicleAuthResult.Error
+        assertEquals(GoogleSignInStage.CREDENTIAL_MANAGER, unsupported.stage)
+        assertEquals(app.getString(R.string.vehicle_auth_unsupported), unsupported.message)
+
+        val customEx = GoogleSignInErrorClassifier.classifyCredentialException(
+            app,
+            GetCredentialCustomException("custom.type", "10: Developer error")
+        ) as VehicleAuthResult.Error
+        assertEquals(GoogleSignInStage.CREDENTIAL_MANAGER, customEx.stage)
+        assertEquals("10", customEx.errorCode)
+        assertEquals(app.getString(R.string.vehicle_auth_google_failed), customEx.message)
+
+        // 4. FirebaseAuthException maps strictly to FIREBASE_SIGN_IN stage with errorCode preserved for logs
+        val firebaseAuthErr = GoogleSignInErrorClassifier.classifyFirebaseException(
+            app,
+            FirebaseAuthException("ERROR_INVALID_CREDENTIAL", "Sensitive technical detail")
+        )
+        assertEquals(GoogleSignInStage.FIREBASE_SIGN_IN, firebaseAuthErr.stage)
+        assertEquals("ERROR_INVALID_CREDENTIAL", firebaseAuthErr.errorCode)
+        assertEquals(app.getString(R.string.vehicle_auth_firebase_failed), firebaseAuthErr.message)
+        assertFalse(firebaseAuthErr.message.contains("Sensitive"))
+
+        val apiErr = GoogleSignInErrorClassifier.classifyFirebaseException(
+            app,
+            ApiException(Status(10, "DEVELOPER_ERROR"))
+        )
+        assertEquals(GoogleSignInStage.FIREBASE_SIGN_IN, apiErr.stage)
+        assertEquals("10", apiErr.errorCode)
     }
 }

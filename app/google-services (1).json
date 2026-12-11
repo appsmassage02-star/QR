@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "838529315045",
+    "project_id": "qr-vehicle-alerts",
+    "storage_bucket": "qr-vehicle-alerts.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:838529315045:android:e6a13a924de699929d240c",
+        "android_client_info": {
+          "package_name": "com.aistudio.personalqr.kxzqpm"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "838529315045-3rggmg8220f7c7hf1lj05hld2hc2og6j.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD4IbnVON1OPCDcp1ww4hBPUL-7vFgo1Bc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "838529315045-3rggmg8220f7c7hf1lj05hld2hc2og6j.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

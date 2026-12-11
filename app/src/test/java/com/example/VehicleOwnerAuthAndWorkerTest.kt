@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.test.core.app.ApplicationProvider
@@ -15,6 +16,7 @@ import com.example.auth.VehicleAuthRepository
 import com.example.auth.VehicleAuthResult
 import com.example.auth.VehicleAuthenticatedUser
 import com.example.auth.VehicleIdTokenResult
+import com.google.firebase.FirebaseOptions
 import com.example.data.CardPreferencesDataSource
 import com.example.data.VehiclePreferencesDataSource
 import com.example.model.OwnerAccountStatus
@@ -118,18 +120,60 @@ class VehicleOwnerAuthAndWorkerTest {
     }
 
     @Test
-    fun `unconfigured Firebase Android returns false and handles unauthenticated user safely without crashing`() {
+    fun `configured Firebase Android from google-services initializes qr-vehicle-alerts and handles unauthenticated user safely`() {
         runBlocking {
             val app = ApplicationProvider.getApplicationContext<Application>()
             val realAuthRepo = FirebaseVehicleAuthRepository(app)
 
-            // Without google-services.json bundled, Firebase must safely report unconfigured rather than crashing
-            assertFalse(realAuthRepo.isFirebaseConfigured)
-            assertNull(realAuthRepo.restoreSession())
-            assertEquals(VehicleIdTokenResult.NotConfigured, realAuthRepo.getIdToken())
+            val options = FirebaseOptions.fromResource(app)
+            assertNotNull(options)
+            assertEquals("qr-vehicle-alerts", options?.projectId)
+            assertEquals("1:838529315045:android:e6a13a924de699929d240c", options?.applicationId)
 
-            val activity = Robolectric.buildActivity(Activity::class.java).get()
-            assertEquals(VehicleAuthResult.NotConfigured, realAuthRepo.signInWithGoogle(activity))
+            val webClientResId = app.resources.getIdentifier(
+                "default_web_client_id",
+                "string",
+                app.packageName
+            )
+            assertTrue(webClientResId != 0)
+            assertEquals(
+                "838529315045-3rggmg8220f7c7hf1lj05hld2hc2og6j.apps.googleusercontent.com",
+                app.getString(webClientResId)
+            )
+
+            assertTrue(realAuthRepo.isFirebaseConfigured)
+            assertNull(realAuthRepo.restoreSession())
+            assertEquals(VehicleIdTokenResult.NotSignedIn, realAuthRepo.getIdToken())
+
+            val vehicleVm = VehicleViewModel.Factory(app).create(VehicleViewModel::class.java)
+            assertTrue(vehicleVm.uiState.value.isFirebaseConfigured)
+            assertNull(vehicleVm.uiState.value.authUser)
+
+            val personalFile = File(app.filesDir, "configured_ui_${UUID.randomUUID()}.preferences_pb")
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            try {
+                val personalRepo = DataStorePersonalCardRepository(
+                    CardPreferencesDataSource(
+                        PreferenceDataStoreFactory.create(scope = scope, produceFile = { personalFile })
+                    )
+                )
+                val personalVm = PersonalQrViewModel(app, personalRepo)
+                composeTestRule.setContent {
+                    PersonalQrTheme {
+                        PersonalQrApp(
+                            viewModel = personalVm,
+                            vehicleViewModel = vehicleVm
+                        )
+                    }
+                }
+                composeTestRule.waitForIdle()
+                composeTestRule.onNodeWithTag("open_vehicle_alert_button").performScrollTo().performClick()
+                composeTestRule.waitForIdle()
+                composeTestRule.onNodeWithTag("firebase_unconfigured_banner").assertDoesNotExist()
+                composeTestRule.onNodeWithTag("google_sign_in_button").performScrollTo().assertIsDisplayed()
+            } finally {
+                scope.cancel()
+            }
         }
     }
 
